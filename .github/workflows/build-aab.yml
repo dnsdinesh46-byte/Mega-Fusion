@@ -16,33 +16,23 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Prepare Keystore
+        run: |
+          mkdir -p app
+          cp "BrainrotBash (1).jks" my-upload-key.jks
+          cp "BrainrotBash (1).jks" app/my-upload-key.jks
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Build Unsigned Release AAB
-        run: ./gradlew bundleRelease -x signReleaseBundle
-
-      - name: Sign AAB with BrainrotBash (1).jks
+      - name: Build Signed Release AAB
         run: |
           STORE_PASS=$(printf '%s' "${{ secrets.KEYSTORE_PASSWORD }}" | tr -d '\r\n ')
-          KEY_PASS=$(printf '%s' "${{ secrets.KEY_PASSWORD }}" | tr -d '\r\n ')
-
-          if jarsigner -verbose -storetype PKCS12 -sigalg SHA256withRSA -digestalg SHA-256 \
-            -keystore "BrainrotBash (1).jks" \
-            -storepass "$STORE_PASS" \
-            -keypass "$KEY_PASS" \
-            app/build/outputs/bundle/release/app-release.aab \
-            "dineshdns"; then
-            echo "Signed successfully with KEY_PASSWORD!"
-          else
-            echo "Trying STORE_PASS as keypass..."
-            jarsigner -verbose -storetype PKCS12 -sigalg SHA256withRSA -digestalg SHA-256 \
-              -keystore "BrainrotBash (1).jks" \
-              -storepass "$STORE_PASS" \
-              -keypass "$STORE_PASS" \
-              app/build/outputs/bundle/release/app-release.aab \
-              "dineshdns"
-          fi
+          ./gradlew bundleRelease \
+            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/my-upload-key.jks" \
+            -Pandroid.injected.signing.store.password="$STORE_PASS" \
+            -Pandroid.injected.signing.key.alias="dineshdns" \
+            -Pandroid.injected.signing.key.password="$STORE_PASS"
 
       - name: Upload Signed AAB
         uses: actions/upload-artifact@v4
