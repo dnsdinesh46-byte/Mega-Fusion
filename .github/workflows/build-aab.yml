@@ -16,26 +16,22 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Decode Keystore
-        run: |
-          mkdir -p app
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > my-upload-key.jks
-          cp my-upload-key.jks app/my-upload-key.jks
-          cp my-upload-key.jks app/release-key.jks
-
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
       - name: Build Unsigned Release AAB
         run: ./gradlew bundleRelease -x signReleaseBundle
 
-      - name: Sign AAB with BrainrotBash Keystore
+      - name: Sign AAB with BrainrotBash (1).jks
         run: |
           STORE_PASS=$(printf '%s' "${{ secrets.KEYSTORE_PASSWORD }}" | tr -d '\r\n ')
           ALIAS_NAME=$(printf '%s' "${{ secrets.KEY_ALIAS }}" | tr -d '\r\n ')
           KEY_PASS=$(printf '%s' "${{ secrets.KEY_PASSWORD }}" | tr -d '\r\n ')
+
+          keytool -list -keystore "BrainrotBash (1).jks" -storepass "$STORE_PASS"
+
           jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
-            -keystore my-upload-key.jks \
+            -keystore "BrainrotBash (1).jks" \
             -storepass "$STORE_PASS" \
             -keypass "$KEY_PASS" \
             app/build/outputs/bundle/release/app-release.aab \
