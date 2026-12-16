@@ -26,13 +26,20 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Build Signed Release AAB
+      - name: Build Unsigned Release AAB
+        run: ./gradlew bundleRelease -x signReleaseBundle
+
+      - name: Sign AAB with BrainrotBash Keystore
         run: |
-          ./gradlew bundleRelease \
-            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/my-upload-key.jks" \
-            -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
-            -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
-            -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
+          STORE_PASS=$(printf '%s' "${{ secrets.KEYSTORE_PASSWORD }}" | tr -d '\r\n ')
+          ALIAS_NAME=$(printf '%s' "${{ secrets.KEY_ALIAS }}" | tr -d '\r\n ')
+          KEY_PASS=$(printf '%s' "${{ secrets.KEY_PASSWORD }}" | tr -d '\r\n ')
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore my-upload-key.jks \
+            -storepass "$STORE_PASS" \
+            -keypass "$KEY_PASS" \
+            app/build/outputs/bundle/release/app-release.aab \
+            "$ALIAS_NAME"
 
       - name: Upload Signed AAB
         uses: actions/upload-artifact@v4
