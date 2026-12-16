@@ -16,8 +16,8 @@ android {
     applicationId = "com.my.BrainrotBash"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 61
+    versionName = "1.61"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
