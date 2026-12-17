@@ -37,6 +37,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,9 +65,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.game.manager.AdManager
 import com.example.game.manager.CharacterManager
 import com.example.game.manager.GameManager
+import com.example.game.manager.InAppProduct
+import com.example.game.manager.StoreProductUi
+import com.example.ui.components.AdBannerBar
 import com.example.ui.components.CoinPill
+import com.example.ui.components.LocalAdManager
+import com.example.ui.components.LocalBillingManager
+import com.example.ui.components.findActivity
 import com.example.ui.components.CreatureAvatar
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassIconButton
@@ -236,7 +248,7 @@ fun ShopScreen(gameManager: GameManager) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SubScreenTopBar(
-                    title = "THEMES & SKINS",
+                    title = "MOODS & SKINS",
                     subtitle = "Spend coins you earn by merging!",
                     onBack = { gameManager.handleBackPress() },
                     modifier = Modifier.weight(1f)
@@ -255,16 +267,89 @@ fun ShopScreen(gameManager: GameManager) {
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ShopTabButton("Arena Themes", selectedTab == 0, Modifier.weight(1f)) { selectedTab = 0 }
-                ShopTabButton("Creature Skins", selectedTab == 1, Modifier.weight(1f)) { selectedTab = 1 }
+                ShopTabButton("Moods", selectedTab == 0, Modifier.weight(1f).testTag("shop_tab_moods")) { selectedTab = 0 }
+                ShopTabButton("Skins", selectedTab == 1, Modifier.weight(1f).testTag("shop_tab_skins")) { selectedTab = 1 }
+                ShopTabButton("Store", selectedTab == 2, Modifier.weight(1f).testTag("shop_tab_store")) { selectedTab = 2 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+
+            val shopAdManager = LocalAdManager.current
+            val billingManager = LocalBillingManager.current
+            val shopActivity = LocalContext.current.findActivity()
+            val storeProducts = billingManager?.storeProducts?.collectAsStateWithLifecycle()?.value
+                ?: InAppProduct.entries.map {
+                    StoreProductUi(it, "Play Store", false)
+                }
+            if (shopAdManager != null) {
+                GlassCard(
+                    borderColor = FusionSunGold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shop_watch_ad_button")
+                        .clickable {
+                            shopAdManager.showRewardedOrInterstitial(
+                                activity = shopActivity,
+                                preferRewardedInterstitial = false,
+                                onRewardEarned = { coins ->
+                                    gameManager.grantAdRewardCoins(coins, "Video Coin Bonus")
+                                },
+                                onUnavailable = { gameManager.showAdUnavailableMessage() }
+                            )
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayCircle,
+                                contentDescription = "Watch ad",
+                                tint = FusionSunGold,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "FREE +${AdManager.AD_REWARD_COINS} COINS",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = FusionSunGold
+                                )
+                                Text(
+                                    text = "Watch a short video to boost your stash!",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.horizontalGradient(listOf(FusionSunGold, Color(0xFFFF8F00))))
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "WATCH",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = FusionDeepViolet
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 20.dp),
-                modifier = Modifier.fillMaxSize()
+                contentPadding = PaddingValues(bottom = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
                 if (selectedTab == 0) {
                     items(CharacterManager.themes, key = { it.id }) { item ->
@@ -299,7 +384,7 @@ fun ShopScreen(gameManager: GameManager) {
                             }
                         }
                     }
-                } else {
+                } else if (selectedTab == 1) {
                     items(CharacterManager.skins, key = { it.id }) { skin ->
                         val unlocked = progress.unlockedSkins.contains(skin.id)
                         val equipped = progress.selectedSkinId == skin.id
@@ -328,8 +413,115 @@ fun ShopScreen(gameManager: GameManager) {
                             }
                         }
                     }
+                } else {
+                    items(storeProducts, key = { it.item.productId }) { productUi ->
+                        val item = productUi.item
+                        val isOwned = item.removesAds && progress.adsRemoved
+                        val cardAccent = when {
+                            isOwned -> FusionMint
+                            item.removesAds -> FusionMagenta
+                            item.badge != null -> FusionSunGold
+                            else -> FusionCyan
+                        }
+                        GlassCard(
+                            borderColor = cardAccent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("iap_item_${item.productId}")
+                                .clickable(enabled = !isOwned && billingManager != null) {
+                                    billingManager?.launchPurchase(shopActivity, item.productId)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(cardAccent.copy(alpha = 0.18f))
+                                        .border(1.5.dp, cardAccent, RoundedCornerShape(16.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (item.removesAds) Icons.Rounded.WorkspacePremium else Icons.Rounded.MonetizationOn,
+                                        contentDescription = item.title,
+                                        tint = cardAccent,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    item.badge?.let { badge ->
+                                        Text(
+                                            text = badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cardAccent
+                                        )
+                                    }
+                                    Text(item.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                    Text(
+                                        text = item.subtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White.copy(alpha = 0.78f)
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (isOwned) Brush.horizontalGradient(listOf(FusionMint, Color(0xFF00C853)))
+                                            else Brush.horizontalGradient(listOf(cardAccent, FusionSunGold))
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isOwned) "OWNED" else productUi.formattedPrice,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = FusionDeepViolet
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "restore_purchases") {
+                        GlassCard(
+                            borderColor = FusionCyan.copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("iap_restore_button")
+                                .clickable {
+                                    billingManager?.restorePurchases(userInitiated = true)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Restore purchases",
+                                    tint = FusionCyan,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "RESTORE GOOGLE PLAY PURCHASES",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = FusionCyan
+                                )
+                            }
+                        }
+                    }
                 }
             }
+
+            AdBannerBar(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -406,7 +598,7 @@ fun SubScreenTopBar(
             contentDescription = stringResource(R.string.cd_back),
             onClick = onBack,
             testTag = "subscreen_back_button",
-            size = 46.dp
+            size = 48.dp
         )
         Spacer(Modifier.width(12.dp))
         Column {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,11 +34,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Palette
@@ -74,11 +79,14 @@ import com.example.game.manager.GameManager
 import com.example.game.manager.ProgressionManager
 import com.example.game.model.AppScreen
 import com.example.game.model.GameMode
+import com.example.game.model.GameThemeItem
+import com.example.ui.components.AdBannerBar
 import com.example.ui.components.CoinPill
 import com.example.ui.components.CreatureAvatar
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.JuicyGameButton
 import com.example.ui.components.LevelBadgePill
+import com.example.ui.theme.CoinGold
 import com.example.ui.theme.FusionCyan
 import com.example.ui.theme.FusionDeepViolet
 import com.example.ui.theme.FusionMagenta
@@ -93,8 +101,7 @@ fun MainMenuScreen(gameManager: GameManager) {
     val progress by gameManager.progress.collectAsStateWithLifecycle()
     val theme = CharacterManager.themeById(progress.selectedThemeId)
     val canClaimDaily = ProgressionManager.canClaimDailyReward(progress)
-    val hasClaimableMissions = progress.missions.any { !it.claimed && it.progress >= it.target } ||
-        progress.achievements.any { !it.claimed && it.progress >= it.target }
+    val hasClaimableQuests = ProgressionManager.hasClaimableQuestsOrTrophies(progress)
 
     val infinite = rememberInfiniteTransition(label = "menu_anim")
     val phase by infinite.animateFloat(
@@ -111,7 +118,6 @@ fun MainMenuScreen(gameManager: GameManager) {
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Full-bleed themed background artwork
         Image(
             painter = painterResource(id = theme.bgDrawableRes),
             contentDescription = stringResource(R.string.cd_game_background),
@@ -133,7 +139,7 @@ fun MainMenuScreen(gameManager: GameManager) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
                 .widthIn(max = 520.dp)
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -163,7 +169,7 @@ fun MainMenuScreen(gameManager: GameManager) {
                         onClick = { gameManager.toggleQuickSound() },
                         testTag = "menu_sound_toggle",
                         tint = if (progress.settings.sfxEnabled) FusionCyan else Color.White.copy(alpha = 0.5f),
-                        size = 42.dp
+                        size = 48.dp
                     )
                     GlassIconButton(
                         icon = if (progress.settings.musicEnabled) Icons.Rounded.MusicNote else Icons.Rounded.MusicOff,
@@ -171,14 +177,14 @@ fun MainMenuScreen(gameManager: GameManager) {
                         onClick = { gameManager.toggleQuickMusic() },
                         testTag = "menu_music_toggle",
                         tint = if (progress.settings.musicEnabled) FusionSunGold else Color.White.copy(alpha = 0.5f),
-                        size = 42.dp
+                        size = 48.dp
                     )
                     GlassIconButton(
                         icon = Icons.Rounded.Settings,
                         contentDescription = stringResource(R.string.cd_settings),
                         onClick = { gameManager.openSettings() },
                         testTag = "menu_settings_button",
-                        size = 42.dp
+                        size = 48.dp
                     )
                 }
             }
@@ -190,6 +196,55 @@ fun MainMenuScreen(gameManager: GameManager) {
                 bestScore = progress.bestScoreClassic
             )
 
+            // ---- INSTANT ARENA MOOD SWITCHER STRIP ----
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ARENA MOODS",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = FusionCyan
+                    )
+                    Text(
+                        text = "All Moods & Skins ›",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FusionSunGold,
+                        modifier = Modifier
+                            .testTag("menu_all_moods_link")
+                            .clickable { gameManager.navigateTo(AppScreen.SHOP) }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(CharacterManager.themes, key = { it.id }) { moodItem ->
+                        val unlocked = progress.unlockedThemes.contains(moodItem.id)
+                        val selected = progress.selectedThemeId == moodItem.id
+                        ArenaMoodChip(
+                            item = moodItem,
+                            unlocked = unlocked,
+                            selected = selected,
+                            onClick = {
+                                if (unlocked || progress.coins >= moodItem.cost) {
+                                    gameManager.selectOrBuyTheme(moodItem.id)
+                                } else {
+                                    gameManager.navigateTo(AppScreen.SHOP)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
             // ---- PRIMARY PLAY CTA ----
             JuicyGameButton(
                 text = "PLAY NOW",
@@ -200,14 +255,14 @@ fun MainMenuScreen(gameManager: GameManager) {
                 bottomColor = Color(0xFF00A844),
                 borderColor = Color(0xFFB9F6CA),
                 textColor = FusionDeepViolet,
-                height = 64.dp,
-                fontSizeSp = 25,
+                height = 60.dp,
+                fontSizeSp = 24,
                 modifier = Modifier
-                    .fillMaxWidth(0.9f)
+                    .fillMaxWidth(0.92f)
                     .scale(pulse)
             )
 
-            // ---- COLORFUL ILLUSTRATED 4-MODE QUICK CAROUSEL ----
+            // ---- COLORFUL ILLUSTRATED 6-MOOD GAME CAROUSEL ----
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -217,7 +272,7 @@ fun MainMenuScreen(gameManager: GameManager) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "GAME MODES",
+                        text = "GAME MOODS",
                         style = MaterialTheme.typography.labelLarge,
                         color = FusionSunGold
                     )
@@ -265,7 +320,7 @@ fun MainMenuScreen(gameManager: GameManager) {
                         brush = Brush.horizontalGradient(listOf(FusionCyan.copy(0.7f), FusionMagenta.copy(0.7f), FusionSunGold.copy(0.7f))),
                         shape = RoundedCornerShape(26.dp)
                     )
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -288,7 +343,7 @@ fun MainMenuScreen(gameManager: GameManager) {
                     label = "Quests",
                     icon = Icons.Rounded.Flag,
                     accent = FusionMagenta,
-                    badgeDot = hasClaimableMissions,
+                    badgeDot = hasClaimableQuests,
                     testTag = "menu_missions_button",
                     onClick = { gameManager.navigateTo(AppScreen.MISSIONS) }
                 )
@@ -300,12 +355,73 @@ fun MainMenuScreen(gameManager: GameManager) {
                     onClick = { gameManager.navigateTo(AppScreen.LEADERBOARD) }
                 )
                 DockNavItem(
-                    label = "Themes",
+                    label = "Moods",
                     icon = Icons.Rounded.Palette,
                     accent = Color(0xFFE0AAFF),
                     testTag = "menu_shop_button",
                     onClick = { gameManager.navigateTo(AppScreen.SHOP) }
                 )
+            }
+
+            AdBannerBar(modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun ArenaMoodChip(
+    item: GameThemeItem,
+    unlocked: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .testTag("menu_mood_chip_${item.id}")
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                if (selected) Brush.horizontalGradient(listOf(Color(0xEE351773), Color(0xEE5B1A7B)))
+                else Brush.horizontalGradient(listOf(Color(0xB81D0D42), Color(0xB8140831)))
+            )
+            .border(
+                width = if (selected) 2.dp else 1.2.dp,
+                color = if (selected) FusionMint else item.containerBorder.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Image(
+            painter = painterResource(id = item.bgDrawableRes),
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .border(1.5.dp, if (selected) FusionMint else Color.White.copy(alpha = 0.6f), CircleShape)
+        )
+        Spacer(Modifier.width(7.dp))
+        Column {
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+                maxLines = 1
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selected) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = FusionMint, modifier = Modifier.size(11.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("ACTIVE", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = FusionMint)
+                } else if (unlocked) {
+                    Text("TAP TO APPLY", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = FusionCyan)
+                } else {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = CoinGold, modifier = Modifier.size(10.dp))
+                    Spacer(Modifier.width(2.dp))
+                    Text("${item.cost}", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = CoinGold)
+                }
             }
         }
     }
@@ -320,20 +436,19 @@ private fun HeroArtworkBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(255.dp),
+            .height(218.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Framed gorgeous illustrated Hero Island Artwork
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(216.dp)
-                .shadow(18.dp, RoundedCornerShape(32.dp), ambientColor = FusionMagenta, spotColor = FusionCyan)
-                .clip(RoundedCornerShape(32.dp))
+                .height(184.dp)
+                .shadow(18.dp, RoundedCornerShape(30.dp), ambientColor = FusionMagenta, spotColor = FusionCyan)
+                .clip(RoundedCornerShape(30.dp))
                 .border(
                     width = 3.dp,
                     brush = Brush.linearGradient(listOf(FusionCyan, FusionSunGold, FusionMagenta, FusionMint)),
-                    shape = RoundedCornerShape(32.dp)
+                    shape = RoundedCornerShape(30.dp)
                 )
         ) {
             Image(
@@ -342,7 +457,6 @@ private fun HeroArtworkBanner(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            // Soft bottom scrim for razor-sharp title legibility
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -353,18 +467,17 @@ private fun HeroArtworkBanner(
                     )
             )
 
-            // Stylized Title & Subtitle inside banner
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
+                    .padding(bottom = 12.dp, start = 16.dp, end = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(R.string.game_title_top),
                         style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 38.sp,
+                            fontSize = 34.sp,
                             fontWeight = FontWeight.ExtraBold
                         ),
                         color = Color(0xFF31065E),
@@ -374,7 +487,7 @@ private fun HeroArtworkBanner(
                     Text(
                         text = stringResource(R.string.game_title_top),
                         style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 38.sp,
+                            fontSize = 34.sp,
                             fontWeight = FontWeight.ExtraBold
                         ),
                         color = FusionSunGold,
@@ -392,11 +505,11 @@ private fun HeroArtworkBanner(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(Brush.horizontalGradient(listOf(FusionMagenta, FusionPurple, FusionCyan)))
-                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.game_subtitle),
-                            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp, fontSize = 12.sp),
+                            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp, fontSize = 11.sp),
                             color = Color.White
                         )
                     }
@@ -422,33 +535,32 @@ private fun HeroArtworkBanner(
             }
         }
 
-        // Animated 3D Mascots breaking out of the frame for dynamic depth!
         CreatureAvatar(
-            stage = 10, // Omega Boss crowning top-center
+            stage = 10,
             skinId = skinId,
             timeSec = phase,
             modifier = Modifier
-                .size(82.dp)
+                .size(72.dp)
                 .align(Alignment.TopCenter)
-                .offset(y = (-6f + sin(phase) * 6f).dp)
+                .offset(y = (-4f + sin(phase) * 5f).dp)
         )
         CreatureAvatar(
-            stage = 6, // Melon-Chomp top-left
+            stage = 6,
             skinId = skinId,
             timeSec = phase + 1.4f,
             modifier = Modifier
-                .size(64.dp)
+                .size(56.dp)
                 .align(Alignment.TopStart)
-                .offset(x = 8.dp, y = (16f + sin(phase + 1.4f) * 6f).dp)
+                .offset(x = 10.dp, y = (14f + sin(phase + 1.4f) * 5f).dp)
         )
         CreatureAvatar(
-            stage = 7, // Drago-Fury top-right
+            stage = 7,
             skinId = skinId,
             timeSec = phase + 2.6f,
             modifier = Modifier
-                .size(64.dp)
+                .size(56.dp)
                 .align(Alignment.TopEnd)
-                .offset(x = (-8).dp, y = (16f + sin(phase + 2.6f) * 6f).dp)
+                .offset(x = (-10).dp, y = (14f + sin(phase + 2.6f) * 5f).dp)
         )
     }
 }
@@ -461,15 +573,12 @@ private fun QuickModeArtCard(
     onClick: () -> Unit
 ) {
     val accent = Color(mode.accentHex)
-    val bgRes = when (mode) {
-        GameMode.CLASSIC -> R.drawable.img_bg_candy_sky_1797352000219
-        GameMode.TIME_CHALLENGE -> R.drawable.img_bg_neon_arcade_1797352000197
-        GameMode.ZEN -> R.drawable.img_bg_tropical_lagoon_1797352001968
-        GameMode.CHALLENGE -> R.drawable.img_hero_fusion_island_1797353339694
-    }
+    val bgRes = CharacterManager.modeArtworkRes(mode)
     val icon = when (mode) {
         GameMode.CLASSIC -> Icons.Rounded.EmojiEvents
         GameMode.TIME_CHALLENGE -> Icons.Rounded.Timer
+        GameMode.ZERO_G -> Icons.Rounded.AutoAwesome
+        GameMode.FEVER_BLITZ -> Icons.Rounded.Bolt
         GameMode.ZEN -> Icons.Rounded.SelfImprovement
         GameMode.CHALLENGE -> Icons.Rounded.Flag
     }
@@ -477,8 +586,9 @@ private fun QuickModeArtCard(
 
     Box(
         modifier = Modifier
-            .width(136.dp)
-            .height(92.dp)
+            .testTag("quick_mode_card_${mode.name.lowercase()}")
+            .width(142.dp)
+            .height(90.dp)
             .clip(RoundedCornerShape(22.dp))
             .border(2.dp, accent.copy(alpha = 0.9f), RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
@@ -504,19 +614,38 @@ private fun QuickModeArtCard(
                 .padding(10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(accent),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(icon, contentDescription = null, tint = FusionDeepViolet, modifier = Modifier.size(18.dp))
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = FusionDeepViolet, modifier = Modifier.size(16.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xCC1A083E))
+                        .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(50))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = mode.badgeTag,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold),
+                        color = accent
+                    )
+                }
             }
             Column {
                 Text(
                     text = mode.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold),
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -544,6 +673,7 @@ private fun DockNavItem(
     Box(
         modifier = Modifier
             .testTag(testTag)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),

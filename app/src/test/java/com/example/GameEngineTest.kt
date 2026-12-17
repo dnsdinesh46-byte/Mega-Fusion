@@ -185,4 +185,150 @@ class GameEngineTest {
         assertEquals(1, res2.event!!.resultingStage)
         assertFalse(bodies.any { it.stage == 0 })
     }
+
+    @Test
+    fun `daily missions rotate deterministically and reset chests on new day`() {
+        val day1 = "2026-12-15"
+        val day2 = "2026-12-16"
+
+        val m1a = com.example.game.manager.ProgressionManager.dailyMissionsForDay(day1)
+        val m1b = com.example.game.manager.ProgressionManager.dailyMissionsForDay(day1)
+        assertEquals(5, m1a.size)
+        assertEquals(m1a, m1b)
+
+        val p1 = com.example.game.manager.ProgressionManager.ensureInitialized(
+            com.example.game.model.PlayerProgress(
+                missionDayKey = day1,
+                dailyChest3Claimed = true,
+                dailyChest5Claimed = true
+            ),
+            today = day2
+        )
+        assertEquals(day2, p1.missionDayKey)
+        assertFalse(p1.dailyChest3Claimed)
+        assertFalse(p1.dailyChest5Claimed)
+        assertEquals(5, p1.missions.size)
+    }
+
+    @Test
+    fun `daily login streak increments on consecutive days and resets after missed day`() {
+        var p = com.example.game.model.PlayerProgress()
+        val c1 = com.example.game.manager.ProgressionManager.claimDailyRewardWithSummary(p, today = "2026-12-14")
+        assertNotNull(c1.summary)
+        p = c1.progress
+        assertEquals(1, p.dailyLoginStreak)
+
+        // Consecutive day -> streak 2
+        val c2 = com.example.game.manager.ProgressionManager.claimDailyRewardWithSummary(p, today = "2026-12-15")
+        assertNotNull(c2.summary)
+        p = c2.progress
+        assertEquals(2, p.dailyLoginStreak)
+
+        // Same day -> cannot claim twice
+        val cSame = com.example.game.manager.ProgressionManager.claimDailyRewardWithSummary(p, today = "2026-12-15")
+        assertEquals(null, cSame.summary)
+
+        // Missed 2026-12-16, login on 2026-12-17 -> resets to 1
+        val cGap = com.example.game.manager.ProgressionManager.claimDailyRewardWithSummary(p, today = "2026-12-17")
+        assertNotNull(cGap.summary)
+        assertEquals(1, cGap.progress.dailyLoginStreak)
+    }
+
+    @Test
+    fun `milestone chests and claim all grant coins xp and prevent double claim`() {
+        val missions = listOf(
+            com.example.game.model.DailyMission("m1", "Q1", 10, 10, 50, 50, false),
+            com.example.game.model.DailyMission("m2", "Q2", 10, 10, 50, 50, false),
+            com.example.game.model.DailyMission("m3", "Q3", 10, 10, 50, 50, false),
+            com.example.game.model.DailyMission("m4", "Q4", 10, 10, 50, 50, false),
+            com.example.game.model.DailyMission("m5", "Q5", 10, 10, 50, 50, false)
+        )
+        val initial = com.example.game.model.PlayerProgress(
+            coins = 100,
+            xp = 0,
+            level = 1,
+            missionDayKey = "2026-12-16",
+            missions = missions
+        )
+
+        val outcome = com.example.game.manager.ProgressionManager.claimAllDailyRewardsWithSummary(initial)
+        assertNotNull(outcome.summary)
+        val after = outcome.progress
+        assertTrue(after.missions.all { it.claimed })
+        assertTrue(after.dailyChest3Claimed)
+        assertTrue(after.dailyChest5Claimed)
+        assertTrue(after.level >= 2)
+        // 5*50 (250) + chest3 (100) + chest5 (250) + level-up bonuses (>=40)
+        assertTrue(after.coins >= 100 + 250 + 100 + 250 + 40)
+
+        // Second claimAll should do nothing
+        val second = com.example.game.manager.ProgressionManager.claimAllDailyRewardsWithSummary(after)
+        assertEquals(null, second.summary)
+    }
+
+    @Test
+    fun `zero g mood uses lower gravity and new mood themes are available`() {
+        val physics = PhysicsManager()
+        val normalBody = physics.createBody(stage = 0, x = 300f, y = 200f)
+        val zeroGBody = physics.createBody(stage = 0, x = 300f, y = 200f)
+
+        val normalList = mutableListOf(normalBody)
+        val zeroGList = mutableListOf(zeroGBody)
+
+        repeat(15) {
+            physics.step(normalList, 1f / 60f, slowMoActive = false, checkOverflow = false, gravityScale = 1f)
+            physics.step(zeroGList, 1f / 60f, slowMoActive = false, checkOverflow = false, gravityScale = 0.52f, bounceRestitution = 0.44f)
+        }
+        assertTrue("Zero-G creature should fall slower than normal gravity", zeroGBody.y < normalBody.y)
+
+        assertTrue(CharacterManager.themes.any { it.id == "sunset_galaxy" })
+        assertTrue(CharacterManager.themes.any { it.id == "sakura_dream" })
+        assertEquals(6, com.example.game.model.GameMode.entries.size)
+    }
+
+    @Test
+    fun `synthetic audio bank generates valid WAV files for all SFX and looping BGM`() {
+        val tempDir = kotlin.io.path.createTempDirectory("mega_fusion_audio_test").toFile()
+        try {
+            val bank = com.example.game.manager.SyntheticAudioBank.ensureAudioFiles(tempDir)
+            assertEquals(com.example.game.manager.SoundEffect.entries.size, bank.sfxFiles.size)
+
+            for ((effect, file) in bank.sfxFiles) {
+                assertTrue("$effect WAV file should exist", file.exists())
+                val bytes = file.readBytes()
+                assertTrue("$effect WAV must exceed 44-byte header", bytes.size > 44)
+                assertEquals("RIFF", String(bytes, 0, 4, Charsets.US_ASCII))
+                assertEquals("WAVE", String(bytes, 8, 4, Charsets.US_ASCII))
+                val samples = com.example.game.manager.SyntheticAudioBank.synthesizeSfx(effect)
+                assertTrue("$effect should have non-zero waveform", samples.any { it != 0.toShort() })
+            }
+
+            assertTrue("BGM WAV file should exist", bank.bgmFile.exists())
+            val bgmBytes = bank.bgmFile.readBytes()
+            val expectedBgmSamples = (com.example.game.manager.SyntheticAudioBank.SAMPLE_RATE * 12.8).toInt()
+            assertEquals(44 + expectedBgmSamples * 2, bgmBytes.size)
+            assertEquals("RIFF", String(bgmBytes, 0, 4, Charsets.US_ASCII))
+            assertEquals("WAVE", String(bgmBytes, 8, 4, Charsets.US_ASCII))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `in-app purchase catalog defines remove ads and coin packs with unique IDs`() {
+        val products = com.example.game.manager.InAppProduct.entries
+        assertEquals(4, products.size)
+        assertEquals(4, products.map { it.productId }.toSet().size)
+
+        val removeAds = com.example.game.manager.InAppProduct.byId("remove_ads_forever")
+        assertNotNull(removeAds)
+        assertFalse(removeAds!!.isConsumable)
+        assertTrue(removeAds.removesAds)
+
+        val small = requireNotNull(com.example.game.manager.InAppProduct.byId("coins_pack_small"))
+        val medium = requireNotNull(com.example.game.manager.InAppProduct.byId("coins_pack_medium"))
+        val mega = requireNotNull(com.example.game.manager.InAppProduct.byId("coins_pack_mega"))
+        assertTrue(small.isConsumable && medium.isConsumable && mega.isConsumable)
+        assertTrue(mega.coinAmount > medium.coinAmount && medium.coinAmount > small.coinAmount)
+    }
 }

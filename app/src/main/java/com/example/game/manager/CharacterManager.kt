@@ -4,12 +4,13 @@ import androidx.compose.ui.graphics.Color
 import com.example.R
 import com.example.game.model.CreatureDefinition
 import com.example.game.model.CreatureSkinItem
+import com.example.game.model.GameMode
 import com.example.game.model.GameThemeItem
 import kotlin.random.Random
 
 /**
  * CharacterManager: Owns the 11 original Brainrot-inspired evolution stages,
- * drop spawn weighting, unlockable skins, and container themes.
+ * drop spawn weighting, unlockable skins, arena moods/themes, and mode artwork.
  */
 object CharacterManager {
 
@@ -21,7 +22,7 @@ object CharacterManager {
             name = "Spudling",
             title = "Tiny Potato Creature",
             personality = "Blinks one eye at a time. Zero thoughts, maximum vibes.",
-            radius = 31f,
+            radius = 34f,
             baseScore = 10,
             primaryColor = Color(0xFFD99B52),
             secondaryColor = Color(0xFF9C6226),
@@ -34,7 +35,7 @@ object CharacterManager {
             name = "Berrybloop",
             title = "Strawberry Monster",
             personality = "Sweet on the outside, chaotic sugar goblin inside.",
-            radius = 38f,
+            radius = 42f,
             baseScore = 25,
             primaryColor = Color(0xFFFF3860),
             secondaryColor = Color(0xFFB71C3A),
@@ -47,7 +48,7 @@ object CharacterManager {
             name = "Nana-Boing",
             title = "Banana Buddy",
             personality = "Bounces 30% higher when nobody is looking.",
-            radius = 46f,
+            radius = 50f,
             baseScore = 50,
             primaryColor = Color(0xFFFFE033),
             secondaryColor = Color(0xFFD99B00),
@@ -60,7 +61,7 @@ object CharacterManager {
             name = "Zestzilla",
             title = "Orange Beast",
             personality = "Loud, tangy, and always ready to rumble.",
-            radius = 55f,
+            radius = 59f,
             baseScore = 90,
             primaryColor = Color(0xFFFF7A1A),
             secondaryColor = Color(0xFFC84300),
@@ -73,7 +74,7 @@ object CharacterManager {
             name = "Pina-Knight",
             title = "Pineapple Warrior",
             personality = "Defends the glass arena with spiky tropical honor.",
-            radius = 65f,
+            radius = 69f,
             baseScore = 150,
             primaryColor = Color(0xFFFFC107),
             secondaryColor = Color(0xFFC67C00),
@@ -174,6 +175,28 @@ object CharacterManager {
             floorColor = Color(0x55FF80AB)
         ),
         GameThemeItem(
+            id = "sunset_galaxy",
+            name = "Sunset Galaxy",
+            subtitle = "Dreamy sunset clouds & stardust",
+            cost = 0,
+            bgDrawableRes = R.drawable.img_mood_sunset_galaxy,
+            containerTint = Color(0x422B104E),
+            containerBorder = Color(0xCCFF8A65),
+            topGlow = Color(0x66FF4081),
+            floorColor = Color(0x66FF6E40)
+        ),
+        GameThemeItem(
+            id = "sakura_dream",
+            name = "Sakura Blossom",
+            subtitle = "Sunlit petals & golden lanterns",
+            cost = 150,
+            bgDrawableRes = R.drawable.img_mood_sakura_dream,
+            containerTint = Color(0x38FFE4EC),
+            containerBorder = Color(0xCCFF80AB),
+            topGlow = Color(0x66FFD54F),
+            floorColor = Color(0x55F48FB1)
+        ),
+        GameThemeItem(
             id = "neon_arcade",
             name = "Cosmic Aurora",
             subtitle = "Glowing twilight crystals & stars",
@@ -229,6 +252,15 @@ object CharacterManager {
 
     fun skinById(id: String): CreatureSkinItem =
         skins.firstOrNull { it.id == id } ?: skins.first()
+
+    fun modeArtworkRes(mode: GameMode): Int = when (mode) {
+        GameMode.CLASSIC -> R.drawable.img_bg_candy_sky_1797352000219
+        GameMode.TIME_CHALLENGE -> R.drawable.img_bg_neon_arcade_1797352000197
+        GameMode.ZERO_G -> R.drawable.img_mode_zerog_bubble
+        GameMode.FEVER_BLITZ -> R.drawable.img_mode_fever_blitz
+        GameMode.ZEN -> R.drawable.img_bg_tropical_lagoon_1797352001968
+        GameMode.CHALLENGE -> R.drawable.img_hero_fusion_island_1797353339694
+    }
 
     /**
      * Generates a fun, balanced upcoming drop stage (only early tiers 0..4),

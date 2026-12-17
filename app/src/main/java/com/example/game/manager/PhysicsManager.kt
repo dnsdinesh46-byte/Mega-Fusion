@@ -90,7 +90,9 @@ class PhysicsManager {
         bodies: MutableList<CreatureBody>,
         rawDt: Float,
         slowMoActive: Boolean,
-        checkOverflow: Boolean
+        checkOverflow: Boolean,
+        gravityScale: Float = 1f,
+        bounceRestitution: Float = RESTITUTION
     ): StepResult {
         val clampedDt = rawDt.coerceIn(0.001f, 1f / 30f)
         val timeScale = if (slowMoActive) 0.38f else 1.0f
@@ -120,7 +122,7 @@ class PhysicsManager {
         repeat(SUB_STEPS) {
             // 1. Integrate forces & positions
             for (b in bodies) {
-                b.vy += GRAVITY * subDt
+                b.vy += (GRAVITY * gravityScale) * subDt
                 b.vx *= LINEAR_DAMPING
                 b.vy *= LINEAR_DAMPING
                 b.angularVelocity *= ANGULAR_DAMPING
@@ -196,7 +198,7 @@ class PhysicsManager {
 
                         if (velAlongNormal < 0f) {
                             val impactSpeed = -velAlongNormal
-                            val e = if (impactSpeed > RESTITUTION_VELOCITY_THRESHOLD) RESTITUTION else 0f
+                            val e = if (impactSpeed > RESTITUTION_VELOCITY_THRESHOLD) bounceRestitution else 0f
                             val jImpulse = -(1f + e) * velAlongNormal / totalInvMass
 
                             val impulseX = jImpulse * nx
@@ -239,7 +241,7 @@ class PhysicsManager {
                     b.x = b.radius
                     if (b.vx < 0f) {
                         val impact = -b.vx
-                        b.vx = if (impact > RESTITUTION_VELOCITY_THRESHOLD) impact * RESTITUTION else 0f
+                        b.vx = if (impact > RESTITUTION_VELOCITY_THRESHOLD) impact * bounceRestitution else 0f
                         b.vy *= WALL_FRICTION
                         b.angularVelocity -= b.vy / max(b.radius, 20f) * 0.08f
                     }
@@ -247,7 +249,7 @@ class PhysicsManager {
                     b.x = WORLD_WIDTH - b.radius
                     if (b.vx > 0f) {
                         val impact = b.vx
-                        b.vx = if (impact > RESTITUTION_VELOCITY_THRESHOLD) -impact * RESTITUTION else 0f
+                        b.vx = if (impact > RESTITUTION_VELOCITY_THRESHOLD) -impact * bounceRestitution else 0f
                         b.vy *= WALL_FRICTION
                         b.angularVelocity += b.vy / max(b.radius, 20f) * 0.08f
                     }
@@ -263,7 +265,7 @@ class PhysicsManager {
                             b.squashX = (1f + normalized * 0.18f).coerceAtMost(1.22f)
                             b.squashY = (1f - normalized * 0.16f).coerceAtLeast(0.82f)
                         }
-                        b.vy = if (impact > RESTITUTION_VELOCITY_THRESHOLD) -impact * RESTITUTION else 0f
+                        b.vy = if (impact > RESTITUTION_VELOCITY_THRESHOLD) -impact * bounceRestitution else 0f
                         b.vx *= WALL_FRICTION
                         b.angularVelocity = b.vx / max(b.radius, 20f)
                     }

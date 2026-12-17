@@ -41,12 +41,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -60,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -93,10 +97,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.game.manager.AdManager
 import com.example.game.manager.CharacterManager
 import com.example.game.manager.GameManager
 import com.example.game.manager.PhysicsManager
 import com.example.game.manager.ProgressionManager
+import com.example.game.model.AppScreen
 import com.example.game.model.GameMode
 import com.example.game.model.GameOverReason
 import com.example.game.model.GameSnapshot
@@ -106,8 +112,11 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.JuicyGameButton
 import com.example.ui.components.LevelBadgePill
+import com.example.ui.components.LocalAdManager
 import com.example.ui.components.PowerUpTileButton
 import com.example.ui.components.drawCreature
+import com.example.ui.components.findActivity
+import com.example.ui.components.rememberDropCreatureBitmaps
 import com.example.ui.theme.CoinGold
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.FusionCyan
@@ -128,6 +137,16 @@ fun GameplayScreen(gameManager: GameManager) {
     val progress by gameManager.progress.collectAsStateWithLifecycle()
     val theme = CharacterManager.themeById(progress.selectedThemeId)
     val context = LocalContext.current
+    val activity = context.findActivity()
+    val adManager = LocalAdManager.current
+    var adBonusClaimedThisRun by remember { mutableStateOf(false) }
+
+    LaunchedEffect(snapshot.isGameOver) {
+        if (snapshot.isGameOver) {
+            adManager?.recordMatchCompleted()
+            adBonusClaimedThisRun = false
+        }
+    }
 
     // Dedicated frame clock isolated from HUD recompositions
     var animTimeSec by remember { mutableFloatStateOf(0f) }
@@ -290,6 +309,42 @@ fun GameplayScreen(gameManager: GameManager) {
                     }
 
                     this@Column.AnimatedVisibility(
+                        visible = snapshot.completedQuestBanner != null,
+                        enter = slideInVertically { -it } + fadeIn(),
+                        exit = slideOutVertically { -it } + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp)
+                    ) {
+                        snapshot.completedQuestBanner?.let { questTitle ->
+                            Row(
+                                modifier = Modifier
+                                    .testTag("gameplay_quest_complete_banner")
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(Brush.horizontalGradient(listOf(FusionMint, FusionCyan)))
+                                    .border(2.dp, Color.White, RoundedCornerShape(24.dp))
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Flag, contentDescription = null, tint = FusionDeepViolet, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Column {
+                                    Text(
+                                        text = "QUEST COMPLETE!",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = FusionDeepViolet
+                                    )
+                                    Text(
+                                        text = questTitle,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = FusionDeepViolet
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    this@Column.AnimatedVisibility(
                         visible = snapshot.newlyUnlockedStageBanner != null,
                         enter = slideInVertically { it } + fadeIn(),
                         exit = slideOutVertically { it } + fadeOut(),
@@ -424,11 +479,44 @@ fun GameplayScreen(gameManager: GameManager) {
         }
 
         if (snapshot.isGameOver) {
+            val hasRewards = ProgressionManager.hasClaimableRewards(progress)
             GameOverOverlay(
                 snapshot = snapshot,
                 skinId = progress.selectedSkinId,
-                onRetry = { gameManager.restartGame() },
-                onHome = { gameManager.quitToMenu() },
+                hasClaimableRewards = hasRewards,
+                showAdBonusButton = adManager != null && !adBonusClaimedThisRun,
+                onWatchBonusAd = {
+                    adManager?.showRewardedOrInterstitial(
+                        activity = activity,
+                        preferRewardedInterstitial = true,
+                        onRewardEarned = { coins ->
+                            adBonusClaimedThisRun = true
+                            gameManager.grantAdRewardCoins(coins, "Match Bonus Coins")
+                        },
+                        onUnavailable = { gameManager.showAdUnavailableMessage() }
+                    )
+                },
+                onClaimRewards = {
+                    if (ProgressionManager.canClaimDailyReward(progress)) {
+                        gameManager.openDailyRewards()
+                    } else {
+                        gameManager.navigateTo(AppScreen.MISSIONS)
+                    }
+                },
+                onRetry = {
+                    if (adManager != null) {
+                        adManager.showInterstitialIfReady(activity) { gameManager.restartGame() }
+                    } else {
+                        gameManager.restartGame()
+                    }
+                },
+                onHome = {
+                    if (adManager != null) {
+                        adManager.showInterstitialIfReady(activity) { gameManager.quitToMenu() }
+                    } else {
+                        gameManager.quitToMenu()
+                    }
+                },
                 onShare = {
                     val highestDef = CharacterManager.get(snapshot.highestStage)
                     val shareText = "I scored ${snapshot.score} in Mega Fusion: Drop Swipe Merge (${snapshot.mode.title}) and evolved ${highestDef.name} with a ${snapshot.bestCombo}x combo! Can you beat my score?"
@@ -517,14 +605,14 @@ private fun GameplayTopBar(
                 contentDescription = stringResource(R.string.cd_pause),
                 onClick = onPause,
                 testTag = "gameplay_pause_button",
-                size = 44.dp
+                size = 48.dp
             )
             GlassIconButton(
                 icon = Icons.Rounded.Settings,
                 contentDescription = stringResource(R.string.cd_settings),
                 onClick = onSettings,
                 testTag = "gameplay_settings_button",
-                size = 44.dp
+                size = 48.dp
             )
         }
     }
@@ -547,14 +635,15 @@ private fun ModeAndComboStrip(
                 val timePart = challenge.timeLimitSeconds?.let { " • ${snapshot.timeRemainingSeconds.roundToInt()}s" } ?: ""
                 "${challenge.title.substringAfter(": ")}$dropsPart$timePart"
             }
-            snapshot.mode == GameMode.TIME_CHALLENGE -> {
+            snapshot.mode == GameMode.TIME_CHALLENGE || snapshot.mode == GameMode.FEVER_BLITZ -> {
                 val secs = snapshot.timeRemainingSeconds.roundToInt()
-                "TIME %d:%02d".format(secs / 60, secs % 60)
+                val prefix = if (snapshot.mode == GameMode.FEVER_BLITZ) "FEVER" else "TIME"
+                "$prefix %d:%02d".format(secs / 60, secs % 60)
             }
             else -> snapshot.mode.title.uppercase()
         }
 
-        val urgent = (snapshot.mode == GameMode.TIME_CHALLENGE || challenge?.timeLimitSeconds != null) &&
+        val urgent = (snapshot.mode == GameMode.TIME_CHALLENGE || snapshot.mode == GameMode.FEVER_BLITZ || challenge?.timeLimitSeconds != null) &&
             snapshot.timeRemainingSeconds in 0.1f..15f
 
         Row(
@@ -565,7 +654,7 @@ private fun ModeAndComboStrip(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (snapshot.mode == GameMode.TIME_CHALLENGE || challenge?.timeLimitSeconds != null) {
+            if (snapshot.mode == GameMode.TIME_CHALLENGE || snapshot.mode == GameMode.FEVER_BLITZ || challenge?.timeLimitSeconds != null) {
                 Icon(
                     imageVector = Icons.Rounded.Timer,
                     contentDescription = null,
@@ -622,7 +711,7 @@ private fun NextCreatureBubble(
         CreatureAvatar(
             stage = nextStage,
             skinId = skinId,
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier.size(42.dp)
         )
     }
 }
@@ -646,6 +735,7 @@ private fun FusionArenaCanvas(
 ) {
     val worldW = PhysicsManager.WORLD_WIDTH
     val worldH = PhysicsManager.WORLD_HEIGHT
+    val dropBitmaps = rememberDropCreatureBitmaps()
 
     // Reusable Paint objects for zero-GC floating score text rendering directly inside Canvas
     val scoreFillPaint = remember {
@@ -816,7 +906,8 @@ private fun FusionArenaCanvas(
                     skinId = skinId,
                     blinkPhase = timeSec,
                     excitedGlow = 0f,
-                    timeSec = timeSec
+                    timeSec = timeSec,
+                    creatureBitmaps = dropBitmaps
                 )
             }
 
@@ -837,7 +928,8 @@ private fun FusionArenaCanvas(
                     skinId = skinId,
                     blinkPhase = b.blinkPhase,
                     excitedGlow = b.excitedGlow,
-                    timeSec = timeSec
+                    timeSec = timeSec,
+                    creatureBitmaps = dropBitmaps
                 )
 
                 if (isHammerMode) {
@@ -1083,6 +1175,10 @@ private fun PauseOverlay(
 private fun GameOverOverlay(
     snapshot: GameSnapshot,
     skinId: String,
+    hasClaimableRewards: Boolean,
+    showAdBonusButton: Boolean,
+    onWatchBonusAd: () -> Unit,
+    onClaimRewards: () -> Unit,
     onRetry: () -> Unit,
     onHome: () -> Unit,
     onShare: () -> Unit
@@ -1178,7 +1274,38 @@ private fun GameOverOverlay(
                     ResultStatBox("COINS", "+${snapshot.coinsEarnedThisRun}", CoinGold, Modifier.weight(1f))
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
+
+                if (showAdBonusButton) {
+                    JuicyGameButton(
+                        text = "WATCH AD: +${AdManager.AD_REWARD_COINS} COINS",
+                        icon = Icons.Rounded.PlayCircle,
+                        onClick = onWatchBonusAd,
+                        testTag = "gameover_watch_ad_button",
+                        topColor = Color(0xFFFFD54F),
+                        bottomColor = Color(0xFFFF8F00),
+                        borderColor = Color(0xFFFFF59D),
+                        textColor = FusionDeepViolet,
+                        height = 48.dp,
+                        fontSizeSp = 15,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                if (hasClaimableRewards) {
+                    JuicyGameButton(
+                        text = "CLAIM REWARDS!",
+                        icon = Icons.Rounded.CardGiftcard,
+                        onClick = onClaimRewards,
+                        testTag = "gameover_claim_rewards_button",
+                        topColor = FusionSunGold,
+                        bottomColor = Color(0xFFFF8F00),
+                        borderColor = Color(0xFFFFF59D),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
 
                 JuicyGameButton(
                     text = stringResource(R.string.btn_retry),

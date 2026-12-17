@@ -1,25 +1,52 @@
 package com.example.ui.components
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.example.R
 import com.example.game.manager.CharacterManager
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
+
+@Composable
+fun rememberDropCreatureBitmaps(): Map<Int, ImageBitmap> {
+    val context = LocalContext.current
+    return remember(context) {
+        val resIds = mapOf(
+            0 to R.drawable.img_drop_spudling,
+            1 to R.drawable.img_drop_berrybloop,
+            2 to R.drawable.img_drop_nanaboing,
+            3 to R.drawable.img_drop_zestzilla,
+            4 to R.drawable.img_drop_pinaknight
+        )
+        resIds.mapNotNull { (stage, resId) ->
+            BitmapFactory.decodeResource(context.resources, resId)?.asImageBitmap()?.let { stage to it }
+        }.toMap()
+    }
+}
 
 /**
  * Composable portrait wrapper to draw any of the 11 stylized 3D cartoon creatures
@@ -33,8 +60,9 @@ fun CreatureAvatar(
     locked: Boolean = false,
     timeSec: Float = 0f
 ) {
+    val dropBitmaps = rememberDropCreatureBitmaps()
     Canvas(modifier = modifier) {
-        val radius = size.minDimension * 0.41f
+        val radius = size.minDimension * 0.42f
         val center = Offset(size.width * 0.5f, size.height * 0.53f)
         if (locked) {
             drawCircle(
@@ -68,15 +96,17 @@ fun CreatureAvatar(
                 skinId = skinId,
                 blinkPhase = timeSec + stage * 0.9f,
                 excitedGlow = 0f,
-                timeSec = timeSec
+                timeSec = timeSec,
+                creatureBitmaps = dropBitmaps
             )
         }
     }
 }
 
 /**
- * High-craft 3D cartoon procedural renderer for all 11 Mega Fusion evolution stages.
- * Supports smooth rotation, squash-and-stretch, blinking, proximity glow, and 3 skins.
+ * High-craft 3D cartoon renderer for all 11 Mega Fusion evolution stages.
+ * Uses generated transparent PNG sprites for drop creatures (stages 0..4)
+ * and procedural 3D Canvas art for evolved higher stages (5..10).
  */
 fun DrawScope.drawCreature(
     stage: Int,
@@ -88,7 +118,8 @@ fun DrawScope.drawCreature(
     skinId: String = "classic_gloss",
     blinkPhase: Float = 0f,
     excitedGlow: Float = 0f,
-    timeSec: Float = 0f
+    timeSec: Float = 0f,
+    creatureBitmaps: Map<Int, ImageBitmap>? = null
 ) {
     if (radius <= 1f) return
     val def = CharacterManager.get(stage)
@@ -148,6 +179,32 @@ fun DrawScope.drawCreature(
             radius = radius * 1.02f,
             center = Offset(radius * 0.06f, radius * 0.1f)
         )
+
+        val pngSprite = creatureBitmaps?.get(stage)
+        if (pngSprite != null) {
+            val spriteSize = (radius * 2.22f).roundToInt().coerceAtLeast(2)
+            val half = spriteSize / 2
+            val tintFilter = when {
+                isCyber -> ColorFilter.tint(Color(0x3300E5FF), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                isPastel -> ColorFilter.tint(Color(0x28FFF0F6), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                else -> null
+            }
+            drawImage(
+                image = pngSprite,
+                dstOffset = IntOffset(-half, -half),
+                dstSize = IntSize(spriteSize, spriteSize),
+                colorFilter = tintFilter
+            )
+            if (isCyber) {
+                drawCircle(
+                    color = Color(0xCC00E5FF),
+                    radius = radius * 0.99f,
+                    center = Offset.Zero,
+                    style = Stroke(width = (radius * 0.075f).coerceAtLeast(1.8f))
+                )
+            }
+            return@withTransform
+        }
 
         // 3. Back accessories (crowns, sprouts, leaves, dragon spikes, halo)
         drawTopBackAccessory(stage, radius, def.accentColor, timeSec)

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,21 +12,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,17 +50,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.game.manager.CharacterManager
 import com.example.game.manager.GameManager
 import com.example.game.manager.ProgressionManager
 import com.example.game.model.GameMode
+import com.example.game.model.RewardClaimSummary
 import com.example.ui.theme.CoinGold
 import com.example.ui.theme.FusionCyan
 import com.example.ui.theme.FusionDeepViolet
@@ -77,7 +90,7 @@ fun ModeSelectDialog(gameManager: GameManager) {
             borderColor = FusionCyan,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 420.dp)
+                .widthIn(max = 430.dp)
                 .clickable(enabled = false, onClick = {})
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -87,7 +100,7 @@ fun ModeSelectDialog(gameManager: GameManager) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (showChallenges) "CHALLENGE STAGES" else "SELECT GAME MODE",
+                        text = if (showChallenges) "CHALLENGE STAGES" else "SELECT GAME MOOD",
                         style = MaterialTheme.typography.headlineMedium,
                         color = FusionSunGold
                     )
@@ -97,42 +110,71 @@ fun ModeSelectDialog(gameManager: GameManager) {
                         onClick = {
                             if (showChallenges) showChallenges = false else gameManager.closeModeSelector()
                         },
-                        size = 40.dp
+                        size = 48.dp
                     )
                 }
 
                 Spacer(Modifier.height(12.dp))
 
                 if (!showChallenges) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ModeCardRow(
-                            mode = GameMode.CLASSIC,
-                            icon = Icons.Rounded.EmojiEvents,
-                            bestLabel = "Best: ${progress.bestScoreClassic}",
-                            testTag = "mode_classic_button",
-                            onClick = { gameManager.startGame(GameMode.CLASSIC) }
-                        )
-                        ModeCardRow(
-                            mode = GameMode.TIME_CHALLENGE,
-                            icon = Icons.Rounded.Timer,
-                            bestLabel = "Best: ${progress.bestScoreTime}",
-                            testTag = "mode_time_button",
-                            onClick = { gameManager.startGame(GameMode.TIME_CHALLENGE) }
-                        )
-                        ModeCardRow(
-                            mode = GameMode.ZEN,
-                            icon = Icons.Rounded.SelfImprovement,
-                            bestLabel = "Best: ${progress.bestScoreZen}",
-                            testTag = "mode_zen_button",
-                            onClick = { gameManager.startGame(GameMode.ZEN) }
-                        )
-                        ModeCardRow(
-                            mode = GameMode.CHALLENGE,
-                            icon = Icons.Rounded.Flag,
-                            bestLabel = "${progress.completedChallenges.size}/${ProgressionManager.challengeStages.size} Cleared",
-                            testTag = "mode_challenge_button",
-                            onClick = { showChallenges = true }
-                        )
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.heightIn(max = 410.dp)
+                    ) {
+                        item {
+                            ModeCardRow(
+                                mode = GameMode.CLASSIC,
+                                icon = Icons.Rounded.EmojiEvents,
+                                bestLabel = "Best: ${progress.bestScoreClassic}",
+                                testTag = "mode_classic_button",
+                                onClick = { gameManager.startGame(GameMode.CLASSIC) }
+                            )
+                        }
+                        item {
+                            ModeCardRow(
+                                mode = GameMode.TIME_CHALLENGE,
+                                icon = Icons.Rounded.Timer,
+                                bestLabel = "Best: ${progress.bestScoreTime}",
+                                testTag = "mode_time_button",
+                                onClick = { gameManager.startGame(GameMode.TIME_CHALLENGE) }
+                            )
+                        }
+                        item {
+                            ModeCardRow(
+                                mode = GameMode.ZERO_G,
+                                icon = Icons.Rounded.AutoAwesome,
+                                bestLabel = "Best: ${progress.bestScoreZeroG}",
+                                testTag = "mode_zerog_button",
+                                onClick = { gameManager.startGame(GameMode.ZERO_G) }
+                            )
+                        }
+                        item {
+                            ModeCardRow(
+                                mode = GameMode.FEVER_BLITZ,
+                                icon = Icons.Rounded.Bolt,
+                                bestLabel = "Best: ${progress.bestScoreFever}",
+                                testTag = "mode_fever_button",
+                                onClick = { gameManager.startGame(GameMode.FEVER_BLITZ) }
+                            )
+                        }
+                        item {
+                            ModeCardRow(
+                                mode = GameMode.ZEN,
+                                icon = Icons.Rounded.SelfImprovement,
+                                bestLabel = "Best: ${progress.bestScoreZen}",
+                                testTag = "mode_zen_button",
+                                onClick = { gameManager.startGame(GameMode.ZEN) }
+                            )
+                        }
+                        item {
+                            ModeCardRow(
+                                mode = GameMode.CHALLENGE,
+                                icon = Icons.Rounded.Flag,
+                                bestLabel = "${progress.completedChallenges.size}/${ProgressionManager.challengeStages.size} Cleared",
+                                testTag = "mode_challenge_button",
+                                onClick = { showChallenges = true }
+                            )
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -188,12 +230,7 @@ private fun ModeCardRow(
     onClick: () -> Unit
 ) {
     val accent = Color(mode.accentHex)
-    val bgRes = when (mode) {
-        GameMode.CLASSIC -> com.example.R.drawable.img_bg_candy_sky_1797352000219
-        GameMode.TIME_CHALLENGE -> com.example.R.drawable.img_bg_neon_arcade_1797352000197
-        GameMode.ZEN -> com.example.R.drawable.img_bg_tropical_lagoon_1797352001968
-        GameMode.CHALLENGE -> com.example.R.drawable.img_hero_fusion_island_1797353339694
-    }
+    val bgRes = CharacterManager.modeArtworkRes(mode)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -202,17 +239,17 @@ private fun ModeCardRow(
             .border(2.dp, accent.copy(alpha = 0.9f), RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
     ) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(id = bgRes),
+        Image(
+            painter = painterResource(id = bgRes),
             contentDescription = mode.title,
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize()
         )
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
-                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    Brush.horizontalGradient(
                         listOf(Color(0xDD1A083D), Color(0xBB210C4B), Color(0x99160733))
                     )
                 )
@@ -234,7 +271,22 @@ private fun ModeCardRow(
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(mode.title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(mode.title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent.copy(alpha = 0.24f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = mode.badgeTag,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                            color = accent
+                        )
+                    }
+                }
                 Text(mode.subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))
             }
             Text(
@@ -250,7 +302,8 @@ private fun ModeCardRow(
 fun DailyRewardsDialog(gameManager: GameManager) {
     val progress by gameManager.progress.collectAsStateWithLifecycle()
     val canClaim = ProgressionManager.canClaimDailyReward(progress)
-    val currentDayIndex = (progress.dailyLoginStreak % 7)
+    val streakDay = ProgressionManager.nextDailyStreakDay(progress)
+    val currentDayIndex = (streakDay - 1).coerceIn(0, 6)
 
     Box(
         modifier = Modifier
@@ -264,7 +317,7 @@ fun DailyRewardsDialog(gameManager: GameManager) {
             borderColor = FusionSunGold,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 400.dp)
+                .widthIn(max = 410.dp)
                 .clickable(enabled = false, onClick = {})
         ) {
             Column(
@@ -276,22 +329,45 @@ fun DailyRewardsDialog(gameManager: GameManager) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = FusionSunGold, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("DAILY REWARDS", style = MaterialTheme.typography.headlineMedium, color = FusionSunGold)
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = FusionSunGold, modifier = Modifier.size(26.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("DAILY REWARDS", style = MaterialTheme.typography.headlineMedium, color = FusionSunGold)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xAA3A156B))
+                                .border(1.dp, FusionMagenta.copy(alpha = 0.7f), RoundedCornerShape(50))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = FusionSunGold, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            val streakLabel = if (canClaim) {
+                                "DAY $streakDay GIFT READY!"
+                            } else {
+                                "${progress.dailyLoginStreak}-DAY STREAK ACTIVE"
+                            }
+                            Text(
+                                text = streakLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
+                        }
                     }
                     GlassIconButton(
                         icon = Icons.Rounded.Close,
                         contentDescription = "Close",
                         onClick = { gameManager.closeDailyRewards() },
-                        size = 40.dp
+                        size = 48.dp
                     )
                 }
 
                 Spacer(Modifier.height(12.dp))
 
-                // 7-day grid (4 + 3)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -301,6 +377,7 @@ fun DailyRewardsDialog(gameManager: GameManager) {
                         DailyDayTile(
                             day = day.day,
                             coins = day.coins,
+                            xp = day.xp,
                             claimed = i < currentDayIndex || (!canClaim && i == currentDayIndex),
                             isToday = canClaim && i == currentDayIndex,
                             modifier = Modifier.weight(1f)
@@ -317,6 +394,7 @@ fun DailyRewardsDialog(gameManager: GameManager) {
                         DailyDayTile(
                             day = day.day,
                             coins = day.coins,
+                            xp = day.xp,
                             claimed = i < currentDayIndex || (!canClaim && i == currentDayIndex),
                             isToday = canClaim && i == currentDayIndex,
                             modifier = Modifier.weight(if (i == 6) 1.35f else 1f)
@@ -347,6 +425,7 @@ fun DailyRewardsDialog(gameManager: GameManager) {
 private fun DailyDayTile(
     day: Int,
     coins: Int,
+    xp: Int,
     claimed: Boolean,
     isToday: Boolean,
     modifier: Modifier
@@ -368,10 +447,136 @@ private fun DailyDayTile(
         Spacer(Modifier.height(4.dp))
         if (claimed) {
             Icon(Icons.Rounded.CheckCircle, contentDescription = "Claimed", tint = FusionMint, modifier = Modifier.size(22.dp))
+            Text("CLAIMED", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp), color = FusionMint)
         } else {
             Text("+$coins", style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold), color = CoinGold, textAlign = TextAlign.Center)
+            Text("COINS • +${xp}XP", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
         }
-        Text("COINS", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = Color.White.copy(alpha = 0.75f))
+    }
+}
+
+@Composable
+fun RewardClaimDialog(
+    summary: RewardClaimSummary,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xCC0D0420))
+            .clickable(onClick = onDismiss)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        GlassCard(
+            borderColor = FusionSunGold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 360.dp)
+                .clickable(enabled = false, onClick = {})
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(FusionSunGold, FusionMagenta))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Reward claimed",
+                        tint = FusionDeepViolet,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = summary.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = FusionSunGold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (summary.coins > 0) {
+                        RewardBurstChip(
+                            icon = Icons.Rounded.MonetizationOn,
+                            valueText = "+${summary.coins}",
+                            label = "COINS",
+                            accent = CoinGold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (summary.xp > 0) {
+                        RewardBurstChip(
+                            icon = Icons.Rounded.Star,
+                            valueText = "+${summary.xp}",
+                            label = "XP",
+                            accent = FusionCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                summary.newLevel?.let { lvl ->
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Brush.horizontalGradient(listOf(FusionMint, FusionCyan)))
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "LEVEL UP! NOW LV.$lvl (+40 BONUS COINS)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = FusionDeepViolet
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                JuicyGameButton(
+                    text = "AWESOME!",
+                    onClick = onDismiss,
+                    testTag = "reward_claim_dismiss_button",
+                    topColor = FusionMint,
+                    bottomColor = Color(0xFF00B248),
+                    borderColor = Color(0xFFB9F6CA),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RewardBurstChip(
+    icon: ImageVector,
+    valueText: String,
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0x991E0D42))
+            .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(valueText, style = MaterialTheme.typography.titleLarge, color = Color.White)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = accent)
     }
 }
 
@@ -409,11 +614,10 @@ fun SettingsDialog(gameManager: GameManager) {
                         icon = Icons.Rounded.Close,
                         contentDescription = "Close",
                         onClick = { gameManager.closeSettings() },
-                        size = 40.dp
+                        size = 48.dp
                     )
                 }
 
-                // Sound Effects volume
                 SettingToggleRow(
                     label = "Sound Effects",
                     checked = s.sfxEnabled,
@@ -429,7 +633,6 @@ fun SettingsDialog(gameManager: GameManager) {
                     )
                 )
 
-                // Music volume
                 SettingToggleRow(
                     label = "Background Music",
                     checked = s.musicEnabled,
@@ -455,6 +658,23 @@ fun SettingsDialog(gameManager: GameManager) {
                     checked = s.reducedEffects,
                     onCheckedChange = { enabled -> gameManager.updateSettings { it.copy(reducedEffects = enabled) } }
                 )
+
+                val billingManager = LocalBillingManager.current
+                if (billingManager != null) {
+                    JuicyGameButton(
+                        text = if (progress.adsRemoved) "AD-FREE ACTIVE • RESTORE" else "RESTORE PURCHASES",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = { billingManager.restorePurchases(userInitiated = true) },
+                        testTag = "settings_restore_purchases_button",
+                        topColor = FusionCyan,
+                        bottomColor = Color(0xFF0091EA),
+                        borderColor = Color(0xFFB3E5FC),
+                        textColor = FusionDeepViolet,
+                        height = 48.dp,
+                        fontSizeSp = 14,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 Spacer(Modifier.height(4.dp))
                 JuicyGameButton(

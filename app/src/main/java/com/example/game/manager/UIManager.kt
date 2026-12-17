@@ -1,19 +1,21 @@
 package com.example.game.manager
 
 import com.example.game.model.AppScreen
+import com.example.game.model.RewardClaimSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * UIManager: Manages screen routing, modal dialogs/sheets, and Android back-button state stack.
+ * UIManager: Manages screen routing, modal dialogs/sheets, reward claim popups, and Android back-button state stack.
  */
 data class UiNavigationState(
     val currentScreen: AppScreen = AppScreen.MENU,
     val showSettingsDialog: Boolean = false,
     val showDailyRewardsDialog: Boolean = false,
     val showModeSelectSheet: Boolean = false,
+    val lastRewardClaim: RewardClaimSummary? = null,
     val toastMessage: String? = null
 )
 
@@ -55,6 +57,14 @@ class UIManager {
         _uiState.update { it.copy(showModeSelectSheet = false) }
     }
 
+    fun showRewardClaim(summary: RewardClaimSummary) {
+        _uiState.update { it.copy(lastRewardClaim = summary) }
+    }
+
+    fun dismissRewardClaim() {
+        _uiState.update { it.copy(lastRewardClaim = null) }
+    }
+
     fun showToast(message: String) {
         _uiState.update { it.copy(toastMessage = message) }
     }
@@ -70,6 +80,10 @@ class UIManager {
     fun handleBackPress(): Boolean {
         val state = _uiState.value
         return when {
+            state.lastRewardClaim != null -> {
+                dismissRewardClaim()
+                true
+            }
             state.showSettingsDialog -> {
                 closeSettings()
                 true

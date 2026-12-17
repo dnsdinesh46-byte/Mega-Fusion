@@ -102,6 +102,11 @@ class ScoreManager {
         )
     }
 
+    fun addFeverBonus(extraPoints: Int, extraCoins: Int) {
+        score += extraPoints
+        coinsEarned += extraCoins
+    }
+
     fun getComboCallout(combo: Int): String? = when {
         combo >= 7 -> "GODLIKE x$combo!"
         combo >= 5 -> "MEGA CHAIN x$combo!"

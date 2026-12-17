@@ -7,16 +7,32 @@ import com.example.game.model.DailyRewardDay
 import com.example.game.model.GameMode
 import com.example.game.model.LeaderboardEntry
 import com.example.game.model.PlayerProgress
+import com.example.game.model.RewardClaimSummary
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+import kotlin.random.Random
+
+data class ClaimOutcome(
+    val progress: PlayerProgress,
+    val summary: RewardClaimSummary?
+)
 
 /**
- * ProgressionManager: Manages player levels, XP curve, 7-day daily login rewards,
- * daily missions, achievements, challenge stages, theme/skin shop, and local leaderboard.
+ * ProgressionManager: Manages player levels, XP curve, 7-day daily login streak rewards,
+ * rotating daily missions, milestone chests, achievements, challenge stages, shop, and leaderboard.
  */
 object ProgressionManager {
+
+    const val CHEST_3_REQUIRED = 3
+    const val CHEST_3_COINS = 100
+    const val CHEST_3_XP = 120
+
+    const val CHEST_5_REQUIRED = 5
+    const val CHEST_5_COINS = 250
+    const val CHEST_5_XP = 300
 
     val dailyRewards: List<DailyRewardDay> = listOf(
         DailyRewardDay(1, coins = 60, xp = 50, label = "Welcome Gift"),
@@ -76,8 +92,38 @@ object ProgressionManager {
         )
     )
 
-    fun todayKey(): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    fun todayKey(nowMillis: Long = System.currentTimeMillis()): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))
+
+    fun previousDayKey(dayKey: String): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val parsed = runCatching { fmt.parse(dayKey) }.getOrNull() ?: Date()
+        val cal = Calendar.getInstance().apply {
+            time = parsed
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return fmt.format(cal.time)
+    }
+
+    fun secondsUntilMidnight(nowMillis: Long = System.currentTimeMillis()): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return ((cal.timeInMillis - nowMillis) / 1000L).coerceAtLeast(0L)
+    }
+
+    fun formatCountdown(totalSeconds: Long): String {
+        val clamped = totalSeconds.coerceAtLeast(0L)
+        val h = clamped / 3600L
+        val m = (clamped % 3600L) / 60L
+        val s = clamped % 60L
+        return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+    }
 
     fun xpRequiredForLevel(level: Int): Int = 120 + (level - 1) * 90
 
@@ -86,10 +132,13 @@ object ProgressionManager {
         return (progress.xp.toFloat() / needed.toFloat()).coerceIn(0f, 1f)
     }
 
-    fun ensureInitialized(progress: PlayerProgress): PlayerProgress {
-        val today = todayKey()
-        val updatedMissions = if (progress.missionDayKey != today || progress.missions.isEmpty()) {
-            defaultDailyMissions()
+    fun ensureInitialized(
+        progress: PlayerProgress,
+        today: String = todayKey()
+    ): PlayerProgress {
+        val dayChanged = progress.missionDayKey != today
+        val updatedMissions = if (dayChanged || progress.missions.isEmpty()) {
+            dailyMissionsForDay(today)
         } else {
             progress.missions
         }
@@ -100,25 +149,64 @@ object ProgressionManager {
         }
         return progress.copy(
             missionDayKey = today,
+            unlockedThemes = progress.unlockedThemes + "sunset_galaxy",
+            dailyChest3Claimed = if (dayChanged) false else progress.dailyChest3Claimed,
+            dailyChest5Claimed = if (dayChanged) false else progress.dailyChest5Claimed,
             missions = updatedMissions,
             achievements = syncAchievementProgress(progress, updatedAchievements)
         )
     }
 
-    fun canClaimDailyReward(progress: PlayerProgress): Boolean =
-        progress.lastDailyClaimDayKey != todayKey()
+    fun canClaimDailyReward(
+        progress: PlayerProgress,
+        today: String = todayKey()
+    ): Boolean = progress.lastDailyClaimDayKey != today
 
-    fun claimDailyReward(progress: PlayerProgress): PlayerProgress {
-        if (!canClaimDailyReward(progress)) return progress
-        val nextStreak = (progress.dailyLoginStreak % 7) + 1
+    fun nextDailyStreakDay(
+        progress: PlayerProgress,
+        today: String = todayKey()
+    ): Int {
+        if (!canClaimDailyReward(progress, today)) {
+            return progress.dailyLoginStreak.coerceIn(1, 7)
+        }
+        val yesterday = previousDayKey(today)
+        return if (progress.lastDailyClaimDayKey == yesterday) {
+            (progress.dailyLoginStreak % 7) + 1
+        } else {
+            1
+        }
+    }
+
+    fun claimDailyReward(
+        progress: PlayerProgress,
+        today: String = todayKey()
+    ): PlayerProgress = claimDailyRewardWithSummary(progress, today).progress
+
+    fun claimDailyRewardWithSummary(
+        progress: PlayerProgress,
+        today: String = todayKey()
+    ): ClaimOutcome {
+        if (!canClaimDailyReward(progress, today)) return ClaimOutcome(progress, null)
+        val nextStreak = nextDailyStreakDay(progress, today)
         val reward = dailyRewards[(nextStreak - 1).coerceIn(0, dailyRewards.lastIndex)]
-        return addXpAndCoins(
+        val beforeLevel = progress.level
+        val updated = addXpAndCoins(
             progress.copy(
                 dailyLoginStreak = nextStreak,
-                lastDailyClaimDayKey = todayKey()
+                lastDailyClaimDayKey = today
             ),
             xpGain = reward.xp,
             coinGain = reward.coins
+        )
+        val leveledUpTo = if (updated.level > beforeLevel) updated.level else null
+        return ClaimOutcome(
+            progress = updated,
+            summary = RewardClaimSummary(
+                title = "Day $nextStreak: ${reward.label}",
+                coins = updated.coins - progress.coins,
+                xp = reward.xp,
+                newLevel = leveledUpTo
+            )
         )
     }
 
@@ -145,9 +233,16 @@ object ProgressionManager {
         val newDiscovered = withCurrency.discoveredStages + resultingStage
         val updatedMissions = withCurrency.missions.map { m ->
             when (m.id) {
-                "daily_merges_25" -> m.copy(progress = (m.progress + 1).coerceAtMost(m.target))
-                "daily_combo_3" -> if (comboCount >= 3) m.copy(progress = (m.progress + 1).coerceAtMost(m.target)) else m
-                "daily_reach_stage_5" -> if (resultingStage >= 4) m.copy(progress = 1) else m
+                "daily_merges_25", "daily_merges_50" ->
+                    m.copy(progress = (m.progress + 1).coerceAtMost(m.target))
+                "daily_combo_2", "daily_combo_3" ->
+                    if (comboCount >= 3) m.copy(progress = (m.progress + 1).coerceAtMost(m.target)) else m
+                "daily_combo_4" ->
+                    if (comboCount >= 4) m.copy(progress = 1) else m
+                "daily_reach_stage_5" ->
+                    if (resultingStage >= 4) m.copy(progress = 1) else m
+                "daily_reach_stage_6" ->
+                    if (resultingStage >= 5) m.copy(progress = 1) else m
                 else -> m
             }
         }
@@ -163,12 +258,25 @@ object ProgressionManager {
 
     fun recordDrop(progress: PlayerProgress): PlayerProgress {
         val updatedMissions = progress.missions.map { m ->
-            if (m.id == "daily_drops_40") m.copy(progress = (m.progress + 1).coerceAtMost(m.target)) else m
+            when (m.id) {
+                "daily_drops_40", "daily_drops_75" ->
+                    m.copy(progress = (m.progress + 1).coerceAtMost(m.target))
+                else -> m
+            }
         }
         return progress.copy(
             totalDrops = progress.totalDrops + 1,
             missions = updatedMissions
         )
+    }
+
+    fun recordPowerUpUsed(progress: PlayerProgress): PlayerProgress {
+        val updatedMissions = progress.missions.map { m ->
+            if (m.id == "daily_powerup_2") {
+                m.copy(progress = (m.progress + 1).coerceAtMost(m.target))
+            } else m
+        }
+        return progress.copy(missions = updatedMissions)
     }
 
     fun recordGameFinished(
@@ -181,6 +289,8 @@ object ProgressionManager {
     ): PlayerProgress {
         val newClassic = if (mode == GameMode.CLASSIC) max(progress.bestScoreClassic, score) else progress.bestScoreClassic
         val newTime = if (mode == GameMode.TIME_CHALLENGE) max(progress.bestScoreTime, score) else progress.bestScoreTime
+        val newZeroG = if (mode == GameMode.ZERO_G) max(progress.bestScoreZeroG, score) else progress.bestScoreZeroG
+        val newFever = if (mode == GameMode.FEVER_BLITZ) max(progress.bestScoreFever, score) else progress.bestScoreFever
         val newZen = if (mode == GameMode.ZEN) max(progress.bestScoreZen, score) else progress.bestScoreZen
         val newChallenge = if (mode == GameMode.CHALLENGE) max(progress.bestScoreChallenge, score) else progress.bestScoreChallenge
 
@@ -197,7 +307,12 @@ object ProgressionManager {
             .take(25)
 
         val updatedMissions = progress.missions.map { m ->
-            if (m.id == "daily_score_1500" && score >= 1500) m.copy(progress = 1) else m
+            when (m.id) {
+                "daily_score_1500" -> if (score >= 1500) m.copy(progress = 1) else m
+                "daily_score_3000" -> if (score >= 3000) m.copy(progress = 1) else m
+                "daily_finish_2_games" -> m.copy(progress = (m.progress + 1).coerceAtMost(m.target))
+                else -> m
+            }
         }
 
         val completedChallenges = if (challengeWonIndex != null) {
@@ -217,6 +332,8 @@ object ProgressionManager {
             progress.copy(
                 bestScoreClassic = newClassic,
                 bestScoreTime = newTime,
+                bestScoreZeroG = newZeroG,
+                bestScoreFever = newFever,
                 bestScoreZen = newZen,
                 bestScoreChallenge = newChallenge,
                 totalGamesPlayed = progress.totalGamesPlayed + 1,
@@ -230,22 +347,164 @@ object ProgressionManager {
         return base.copy(achievements = syncAchievementProgress(base, base.achievements))
     }
 
-    fun claimMission(progress: PlayerProgress, missionId: String): PlayerProgress {
-        val mission = progress.missions.firstOrNull { it.id == missionId } ?: return progress
-        if (mission.claimed || mission.progress < mission.target) return progress
+    fun newlyCompletedMissions(before: PlayerProgress, after: PlayerProgress): List<DailyMission> {
+        val beforeById = before.missions.associateBy { it.id }
+        return after.missions.filter { m ->
+            val prev = beforeById[m.id]
+            !m.claimed && m.progress >= m.target && (prev == null || prev.progress < prev.target)
+        }
+    }
+
+    fun claimedMissionCount(progress: PlayerProgress): Int =
+        progress.missions.count { it.claimed }
+
+    fun isMilestoneChestReady(progress: PlayerProgress, tier: Int): Boolean {
+        val claimed = claimedMissionCount(progress)
+        return when (tier) {
+            CHEST_3_REQUIRED -> !progress.dailyChest3Claimed && claimed >= CHEST_3_REQUIRED
+            CHEST_5_REQUIRED -> !progress.dailyChest5Claimed && claimed >= CHEST_5_REQUIRED
+            else -> false
+        }
+    }
+
+    fun claimMission(progress: PlayerProgress, missionId: String): PlayerProgress =
+        claimMissionWithSummary(progress, missionId).progress
+
+    fun claimMissionWithSummary(progress: PlayerProgress, missionId: String): ClaimOutcome {
+        val mission = progress.missions.firstOrNull { it.id == missionId } ?: return ClaimOutcome(progress, null)
+        if (mission.claimed || mission.progress < mission.target) return ClaimOutcome(progress, null)
         val updated = progress.missions.map {
             if (it.id == missionId) it.copy(claimed = true) else it
         }
-        return addXpAndCoins(progress.copy(missions = updated), mission.rewardXp, mission.rewardCoins)
+        val beforeLevel = progress.level
+        val after = addXpAndCoins(progress.copy(missions = updated), mission.rewardXp, mission.rewardCoins)
+        return ClaimOutcome(
+            progress = after,
+            summary = RewardClaimSummary(
+                title = "Quest Complete!",
+                coins = after.coins - progress.coins,
+                xp = mission.rewardXp,
+                newLevel = if (after.level > beforeLevel) after.level else null
+            )
+        )
     }
 
-    fun claimAchievement(progress: PlayerProgress, achievementId: String): PlayerProgress {
-        val ach = progress.achievements.firstOrNull { it.id == achievementId } ?: return progress
-        if (ach.claimed || ach.progress < ach.target) return progress
+    fun claimDailyMilestoneChestWithSummary(progress: PlayerProgress, tier: Int): ClaimOutcome {
+        if (!isMilestoneChestReady(progress, tier)) return ClaimOutcome(progress, null)
+        val (rewardCoins, rewardXp, label, updatedFlag) = when (tier) {
+            CHEST_3_REQUIRED -> Quad(
+                CHEST_3_COINS,
+                CHEST_3_XP,
+                "Silver Quest Chest!",
+                progress.copy(dailyChest3Claimed = true)
+            )
+            CHEST_5_REQUIRED -> Quad(
+                CHEST_5_COINS,
+                CHEST_5_XP,
+                "Grand Jackpot Chest!",
+                progress.copy(dailyChest5Claimed = true)
+            )
+            else -> return ClaimOutcome(progress, null)
+        }
+        val beforeLevel = progress.level
+        val after = addXpAndCoins(updatedFlag, xpGain = rewardXp, coinGain = rewardCoins)
+        return ClaimOutcome(
+            progress = after,
+            summary = RewardClaimSummary(
+                title = label,
+                coins = after.coins - progress.coins,
+                xp = rewardXp,
+                newLevel = if (after.level > beforeLevel) after.level else null
+            )
+        )
+    }
+
+    fun claimAllDailyRewardsWithSummary(progress: PlayerProgress): ClaimOutcome {
+        var current = progress
+        var totalXp = 0
+        var claimedSomething = false
+
+        val readyMissions = current.missions.filter { !it.claimed && it.progress >= it.target }
+        if (readyMissions.isNotEmpty()) {
+            val readyIds = readyMissions.map { it.id }.toSet()
+            val updatedMissions = current.missions.map {
+                if (it.id in readyIds) it.copy(claimed = true) else it
+            }
+            val missionCoins = readyMissions.sumOf { it.rewardCoins }
+            val missionXp = readyMissions.sumOf { it.rewardXp }
+            current = addXpAndCoins(current.copy(missions = updatedMissions), xpGain = missionXp, coinGain = missionCoins)
+            totalXp += missionXp
+            claimedSomething = true
+        }
+
+        if (isMilestoneChestReady(current, CHEST_3_REQUIRED)) {
+            current = addXpAndCoins(current.copy(dailyChest3Claimed = true), xpGain = CHEST_3_XP, coinGain = CHEST_3_COINS)
+            totalXp += CHEST_3_XP
+            claimedSomething = true
+        }
+
+        if (isMilestoneChestReady(current, CHEST_5_REQUIRED)) {
+            current = addXpAndCoins(current.copy(dailyChest5Claimed = true), xpGain = CHEST_5_XP, coinGain = CHEST_5_COINS)
+            totalXp += CHEST_5_XP
+            claimedSomething = true
+        }
+
+        if (!claimedSomething) return ClaimOutcome(progress, null)
+
+        val leveledUpTo = if (current.level > progress.level) current.level else null
+        return ClaimOutcome(
+            progress = current,
+            summary = RewardClaimSummary(
+                title = "All Daily Rewards Claimed!",
+                coins = current.coins - progress.coins,
+                xp = totalXp,
+                newLevel = leveledUpTo
+            )
+        )
+    }
+
+    fun claimAchievement(progress: PlayerProgress, achievementId: String): PlayerProgress =
+        claimAchievementWithSummary(progress, achievementId).progress
+
+    fun claimAchievementWithSummary(progress: PlayerProgress, achievementId: String): ClaimOutcome {
+        val ach = progress.achievements.firstOrNull { it.id == achievementId } ?: return ClaimOutcome(progress, null)
+        if (ach.claimed || ach.progress < ach.target) return ClaimOutcome(progress, null)
         val updated = progress.achievements.map {
             if (it.id == achievementId) it.copy(claimed = true) else it
         }
-        return addXpAndCoins(progress.copy(achievements = updated), xpGain = 80, coinGain = ach.rewardCoins)
+        val beforeLevel = progress.level
+        val after = addXpAndCoins(progress.copy(achievements = updated), xpGain = 80, coinGain = ach.rewardCoins)
+        return ClaimOutcome(
+            progress = after,
+            summary = RewardClaimSummary(
+                title = "Trophy: ${ach.title}",
+                coins = after.coins - progress.coins,
+                xp = 80,
+                newLevel = if (after.level > beforeLevel) after.level else null
+            )
+        )
+    }
+
+    fun claimAllAchievementsWithSummary(progress: PlayerProgress): ClaimOutcome {
+        val ready = progress.achievements.filter { !it.claimed && it.progress >= it.target }
+        if (ready.isEmpty()) return ClaimOutcome(progress, null)
+        val readyIds = ready.map { it.id }.toSet()
+        val updated = progress.achievements.map {
+            if (it.id in readyIds) it.copy(claimed = true) else it
+        }
+        val totalCoins = ready.sumOf { it.rewardCoins }
+        val totalXp = ready.size * 80
+        val beforeLevel = progress.level
+        val after = addXpAndCoins(progress.copy(achievements = updated), xpGain = totalXp, coinGain = totalCoins)
+        return ClaimOutcome(
+            progress = after,
+            summary = RewardClaimSummary(
+                title = "${ready.size} Trophies Claimed!",
+                coins = after.coins - progress.coins,
+                xp = totalXp,
+                newLevel = if (after.level > beforeLevel) after.level else null
+            )
+        )
     }
 
     fun unlockOrSelectTheme(progress: PlayerProgress, themeId: String): PlayerProgress {
@@ -274,18 +533,56 @@ object ProgressionManager {
         )
     }
 
-    fun hasClaimableRewards(progress: PlayerProgress): Boolean =
-        canClaimDailyReward(progress) ||
-            progress.missions.any { !it.claimed && it.progress >= it.target } ||
-            progress.achievements.any { !it.claimed && it.progress >= it.target }
+    fun claimableDailyCount(progress: PlayerProgress): Int {
+        val missions = progress.missions.count { !it.claimed && it.progress >= it.target }
+        val chest3 = if (isMilestoneChestReady(progress, CHEST_3_REQUIRED)) 1 else 0
+        val chest5 = if (isMilestoneChestReady(progress, CHEST_5_REQUIRED)) 1 else 0
+        return missions + chest3 + chest5
+    }
 
-    private fun defaultDailyMissions(): List<DailyMission> = listOf(
-        DailyMission("daily_merges_25", "Perform 25 Creature Merges", 25, 0, 75, 100, false),
-        DailyMission("daily_drops_40", "Drop 40 Creatures", 40, 0, 50, 70, false),
-        DailyMission("daily_combo_3", "Land 2 Super Combos (3x+)", 2, 0, 100, 140, false),
-        DailyMission("daily_reach_stage_5", "Evolve Pina-Knight (Lv.5)", 1, 0, 90, 120, false),
-        DailyMission("daily_score_1500", "Score 1,500+ in One Game", 1, 0, 120, 160, false)
-    )
+    fun claimableAchievementCount(progress: PlayerProgress): Int =
+        progress.achievements.count { !it.claimed && it.progress >= it.target }
+
+    fun hasClaimableRewards(progress: PlayerProgress, today: String = todayKey()): Boolean =
+        canClaimDailyReward(progress, today) ||
+            claimableDailyCount(progress) > 0 ||
+            claimableAchievementCount(progress) > 0
+
+    fun hasClaimableQuestsOrTrophies(progress: PlayerProgress): Boolean =
+        claimableDailyCount(progress) > 0 || claimableAchievementCount(progress) > 0
+
+    fun dailyMissionsForDay(dayKey: String): List<DailyMission> {
+        val rng = Random(dayKey.hashCode().toLong())
+        val mergeBucket = listOf(
+            DailyMission("daily_merges_25", "Perform 25 Creature Merges", 25, 0, 75, 100, false),
+            DailyMission("daily_merges_50", "Perform 50 Creature Merges", 50, 0, 140, 180, false)
+        )
+        val dropBucket = listOf(
+            DailyMission("daily_drops_40", "Drop 40 Creatures", 40, 0, 50, 70, false),
+            DailyMission("daily_drops_75", "Drop 75 Creatures", 75, 0, 95, 125, false)
+        )
+        val comboBucket = listOf(
+            DailyMission("daily_combo_2", "Land 2 Super Combos (3x+)", 2, 0, 100, 140, false),
+            DailyMission("daily_combo_4", "Trigger a 4x Mega Combo", 1, 0, 130, 170, false)
+        )
+        val evoBucket = listOf(
+            DailyMission("daily_reach_stage_5", "Evolve Pina-Knight (Lv.5)", 1, 0, 90, 120, false),
+            DailyMission("daily_reach_stage_6", "Evolve Coco-Rex (Lv.6)", 1, 0, 150, 200, false)
+        )
+        val matchBucket = listOf(
+            DailyMission("daily_score_1500", "Score 1,500+ in One Game", 1, 0, 120, 160, false),
+            DailyMission("daily_score_3000", "Score 3,000+ in One Game", 1, 0, 180, 230, false),
+            DailyMission("daily_powerup_2", "Use 2 Power-Ups in Matches", 2, 0, 85, 110, false),
+            DailyMission("daily_finish_2_games", "Complete 2 Full Matches", 2, 0, 95, 130, false)
+        )
+        return listOf(
+            mergeBucket[rng.nextInt(mergeBucket.size)],
+            dropBucket[rng.nextInt(dropBucket.size)],
+            comboBucket[rng.nextInt(comboBucket.size)],
+            evoBucket[rng.nextInt(evoBucket.size)],
+            matchBucket[rng.nextInt(matchBucket.size)]
+        )
+    }
 
     private fun defaultAchievements(): List<Achievement> = listOf(
         Achievement("ach_first_merge", "First Spark", "Complete your first creature merge.", 1, 0, 30, false),
@@ -315,4 +612,6 @@ object ProgressionManager {
         }
         a.copy(progress = max(a.progress, value).coerceAtMost(a.target))
     }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 }

@@ -6,12 +6,15 @@ import com.example.R
 enum class GameMode(
     val title: String,
     val subtitle: String,
-    val accentHex: Long
+    val accentHex: Long,
+    val badgeTag: String
 ) {
-    CLASSIC("Classic", "Merge to the top! Avoid overflow.", 0xFFFFCA28),
-    TIME_CHALLENGE("Time Rush", "120s blitz! 3x combos add +3s.", 0xFFFF2E93),
-    ZEN("Zen Mode", "Zero pressure. Endless cozy merging.", 0xFF00E676),
-    CHALLENGE("Challenges", "Complete special evolution goals.", 0xFF00E5FF)
+    CLASSIC("Classic", "Merge to the top! Avoid overflow.", 0xFFFFCA28, "CLASSIC"),
+    TIME_CHALLENGE("Time Rush", "120s blitz! 3x combos add +3s.", 0xFFFF2E93, "TIMED"),
+    ZERO_G("Zero-G Float", "Low gravity & bouncy cosmic vibes!", 0xFF00E5FF, "FLOATY"),
+    FEVER_BLITZ("Fever Blitz", "90s turbo rush • 1.5x Score & Coins!", 0xFFFF6D00, "1.5x BONUS"),
+    ZEN("Zen Mode", "Zero pressure. Endless cozy merging.", 0xFF00E676, "RELAX"),
+    CHALLENGE("Challenges", "Complete special evolution goals.", 0xFFB388FF, "MISSIONS")
 }
 
 enum class PowerUpType(
@@ -181,6 +184,13 @@ data class DailyRewardDay(
     val label: String
 )
 
+data class RewardClaimSummary(
+    val title: String,
+    val coins: Int,
+    val xp: Int,
+    val newLevel: Int? = null
+)
+
 data class LeaderboardEntry(
     val score: Int,
     val mode: GameMode,
@@ -204,6 +214,8 @@ data class PlayerProgress(
     val coins: Int = 150,
     val bestScoreClassic: Int = 0,
     val bestScoreTime: Int = 0,
+    val bestScoreZeroG: Int = 0,
+    val bestScoreFever: Int = 0,
     val bestScoreZen: Int = 0,
     val bestScoreChallenge: Int = 0,
     val totalMerges: Int = 0,
@@ -212,14 +224,18 @@ data class PlayerProgress(
     val highestStageEver: Int = 0,
     val bestComboEver: Int = 1,
     val discoveredStages: Set<Int> = setOf(0, 1, 2),
-    val unlockedThemes: Set<String> = setOf("candy_sky"),
+    val unlockedThemes: Set<String> = setOf("candy_sky", "sunset_galaxy"),
     val selectedThemeId: String = "candy_sky",
     val unlockedSkins: Set<String> = setOf("classic_gloss"),
     val selectedSkinId: String = "classic_gloss",
+    val adsRemoved: Boolean = false,
+    val processedPurchaseTokens: Set<String> = emptySet(),
     val completedChallenges: Set<Int> = emptySet(),
     val dailyLoginStreak: Int = 0,
     val lastDailyClaimDayKey: String = "",
     val missionDayKey: String = "",
+    val dailyChest3Claimed: Boolean = false,
+    val dailyChest5Claimed: Boolean = false,
     val missions: List<DailyMission> = emptyList(),
     val achievements: List<Achievement> = emptyList(),
     val leaderboard: List<LeaderboardEntry> = emptyList(),
@@ -228,6 +244,8 @@ data class PlayerProgress(
     fun bestScoreFor(mode: GameMode): Int = when (mode) {
         GameMode.CLASSIC -> bestScoreClassic
         GameMode.TIME_CHALLENGE -> bestScoreTime
+        GameMode.ZERO_G -> bestScoreZeroG
+        GameMode.FEVER_BLITZ -> bestScoreFever
         GameMode.ZEN -> bestScoreZen
         GameMode.CHALLENGE -> bestScoreChallenge
     }
@@ -282,5 +300,6 @@ data class GameSnapshot(
     val screenShake: Float = 0f,
     val newlyUnlockedStageBanner: Int? = null,
     val comboCallout: String? = null,
+    val completedQuestBanner: String? = null,
     val frameTick: Long = 0L
 )

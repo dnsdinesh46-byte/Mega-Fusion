@@ -19,6 +19,7 @@ import com.example.game.model.GameSnapshot
 import com.example.game.model.Particle
 import com.example.game.model.PlayerProgress
 import com.example.game.model.PowerUpType
+import com.example.game.model.RewardClaimSummary
 import com.example.game.model.ShockwaveRing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +89,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
     private var nextFloatingId = 1L
     private var bannerClearTimer = 0f
     private var calloutClearTimer = 0f
+    private var questBannerClearTimer = 0f
     private var liveTimeRemaining = 0f
     private var liveSlowMoRemaining = 0f
 
@@ -189,6 +191,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
         dropCooldown = 0f
         bannerClearTimer = 0f
         calloutClearTimer = 0f
+        questBannerClearTimer = 0f
         liveScreenShake = 0f
         liveDangerProgress = 0f
         liveSlowMoRemaining = 0f
@@ -203,6 +206,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
 
         val initialTimer = when {
             mode == GameMode.TIME_CHALLENGE -> 120f
+            mode == GameMode.FEVER_BLITZ -> 90f
             stage?.timeLimitSeconds != null -> stage.timeLimitSeconds.toFloat()
             else -> 0f
         }
@@ -275,11 +279,12 @@ class GameManager(application: Application) : AndroidViewModel(application) {
             isFreshMerge = false
         )
         activeBodies.add(body)
-        dropCooldown = 0.30f // Super snappy drop feel
-        audioManager.playDrop()
+        dropCooldown = if (snap.mode == GameMode.FEVER_BLITZ) 0.18f else 0.30f
+        audioManager.playDrop(stage)
 
-        val updatedProgress = ProgressionManager.recordDrop(_progress.value)
-        commitProgress(updatedProgress)
+        val beforeProgress = _progress.value
+        val updatedProgress = ProgressionManager.recordDrop(beforeProgress)
+        commitProgressWithQuestCheck(beforeProgress, updatedProgress)
 
         val newNext = CharacterManager.rollNextDropStage(max(scoreManager.highestStage, stage))
         val newDrops = snap.totalDrops + 1
@@ -329,13 +334,14 @@ class GameManager(application: Application) : AndroidViewModel(application) {
                     showTransientMessage("Drop a creature first!")
                     return
                 }
-                audioManager.playButtonClick()
+                audioManager.playPowerUp(PowerUpType.HAMMER)
                 _snapshot.update { it.copy(isHammerMode = true) }
             }
 
             PowerUpType.SWAP -> {
                 consumePowerUpCharge(PowerUpType.SWAP)
-                audioManager.playPowerUp()
+                recordPowerUpQuestProgress()
+                audioManager.playPowerUp(PowerUpType.SWAP)
                 _snapshot.update {
                     it.copy(
                         currentStage = it.nextStage,
@@ -351,7 +357,8 @@ class GameManager(application: Application) : AndroidViewModel(application) {
                     return
                 }
                 consumePowerUpCharge(PowerUpType.SHUFFLE)
-                audioManager.playPowerUp()
+                recordPowerUpQuestProgress()
+                audioManager.playPowerUp(PowerUpType.SHUFFLE)
                 physicsManager.applyShuffleSwirl(activeBodies)
                 spawnBurstParticles(
                     PhysicsManager.WORLD_WIDTH * 0.5f,
@@ -365,7 +372,8 @@ class GameManager(application: Application) : AndroidViewModel(application) {
 
             PowerUpType.SLOW_MO -> {
                 consumePowerUpCharge(PowerUpType.SLOW_MO)
-                audioManager.playPowerUp()
+                recordPowerUpQuestProgress()
+                audioManager.playPowerUp(PowerUpType.SLOW_MO)
                 liveSlowMoRemaining = 8.0f
                 _snapshot.update { it.copy(slowMoRemaining = 8.0f) }
             }
@@ -381,6 +389,8 @@ class GameManager(application: Application) : AndroidViewModel(application) {
                 )
                 val ev = result.event ?: return
                 consumePowerUpCharge(PowerUpType.MEGA_MERGE)
+                recordPowerUpQuestProgress()
+                audioManager.playPowerUp(PowerUpType.MEGA_MERGE)
                 if (result.arcStart != null && result.arcEnd != null) {
                     activeArcs.add(
                         FusionArc(
@@ -412,6 +422,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
 
         activeBodies.removeAll { it.id == hit.id }
         consumePowerUpCharge(PowerUpType.HAMMER)
+        recordPowerUpQuestProgress()
         audioManager.playHammerSmash()
 
         val def = CharacterManager.get(hit.stage)
@@ -474,7 +485,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
             liveSlowMoRemaining = max(0f, liveSlowMoRemaining - dt)
         }
 
-        if (snap.mode == GameMode.TIME_CHALLENGE || snap.challengeStage?.timeLimitSeconds != null) {
+        if (snap.mode == GameMode.TIME_CHALLENGE || snap.mode == GameMode.FEVER_BLITZ || snap.challengeStage?.timeLimitSeconds != null) {
             liveTimeRemaining = max(0f, liveTimeRemaining - dt)
         }
 
@@ -486,14 +497,21 @@ class GameManager(application: Application) : AndroidViewModel(application) {
         if (calloutClearTimer > 0f) {
             calloutClearTimer = max(0f, calloutClearTimer - dt)
         }
+        if (questBannerClearTimer > 0f) {
+            questBannerClearTimer = max(0f, questBannerClearTimer - dt)
+        }
 
-        // Physics step
+        // Physics step (Zero-G Float uses low gravity + extra bounce!)
         val checkOverflow = snap.mode != GameMode.ZEN
+        val gravityScale = if (snap.mode == GameMode.ZERO_G) 0.52f else 1.0f
+        val bounceRestitution = if (snap.mode == GameMode.ZERO_G) 0.44f else 0.16f
         val stepResult = physicsManager.step(
             bodies = activeBodies,
             rawDt = dt,
             slowMoActive = liveSlowMoRemaining > 0f,
-            checkOverflow = checkOverflow
+            checkOverflow = checkOverflow,
+            gravityScale = gravityScale,
+            bounceRestitution = bounceRestitution
         )
         liveDangerProgress = stepResult.maxDangerFraction
 
@@ -565,7 +583,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
             } else if (stepResult.overflowTriggered) {
                 endReason = GameOverReason.OVERFLOW
             }
-        } else if (snap.mode == GameMode.TIME_CHALLENGE && liveTimeRemaining <= 0f) {
+        } else if ((snap.mode == GameMode.TIME_CHALLENGE || snap.mode == GameMode.FEVER_BLITZ) && liveTimeRemaining <= 0f) {
             endReason = GameOverReason.TIME_UP
         } else if (stepResult.overflowTriggered) {
             endReason = GameOverReason.OVERFLOW
@@ -589,6 +607,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
         val liveBest = max(snap.bestScore, scoreManager.score)
         val bannerVal = if (bannerClearTimer > 0f) snap.newlyUnlockedStageBanner else null
         val calloutVal = if (calloutClearTimer > 0f) snap.comboCallout else null
+        val questVal = if (questBannerClearTimer > 0f) snap.completedQuestBanner else null
         val slowMoChanged = snap.slowMoRemaining.roundToInt() != liveSlowMoRemaining.roundToInt() ||
             (snap.slowMoRemaining > 0f) != (liveSlowMoRemaining > 0f)
         val timerChanged = snap.timeRemainingSeconds.roundToInt() != liveTimeRemaining.roundToInt()
@@ -602,6 +621,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
             snap.highestStage != scoreManager.highestStage ||
             snap.newlyUnlockedStageBanner != bannerVal ||
             snap.comboCallout != calloutVal ||
+            snap.completedQuestBanner != questVal ||
             slowMoChanged ||
             timerChanged ||
             dangerChanged
@@ -622,7 +642,8 @@ class GameManager(application: Application) : AndroidViewModel(application) {
                     dangerProgress = liveDangerProgress,
                     slowMoRemaining = liveSlowMoRemaining,
                     newlyUnlockedStageBanner = bannerVal,
-                    comboCallout = calloutVal
+                    comboCallout = calloutVal,
+                    completedQuestBanner = questVal
                 )
             }
         }
@@ -636,9 +657,18 @@ class GameManager(application: Application) : AndroidViewModel(application) {
         var p = _progress.value
         val reduced = p.settings.reducedEffects
 
+        val isFever = _snapshot.value.mode == GameMode.FEVER_BLITZ
+        val beforeProgress = p
+
         for (ev in events) {
             val def = CharacterManager.get(ev.resultingStage)
             audioManager.playMerge(ev.resultingStage, ev.comboCount, ev.isSupernova)
+
+            val feverExtraPts = if (isFever) (ev.pointsAwarded * 0.5f).roundToInt() else 0
+            val feverExtraCoins = if (isFever) 1 else 0
+            if (isFever && (feverExtraPts > 0 || feverExtraCoins > 0)) {
+                scoreManager.addFeverBonus(feverExtraPts, feverExtraCoins)
+            }
 
             if (ev.isNewDiscovery) {
                 audioManager.playNewEvolution()
@@ -670,9 +700,11 @@ class GameManager(application: Application) : AndroidViewModel(application) {
                 )
             )
 
+            val displayPts = ev.pointsAwarded + feverExtraPts
             val sub = when {
                 ev.isSupernova -> "SUPERNOVA!"
                 ev.comboCount >= 2 -> "x${ev.comboCount} COMBO!"
+                isFever -> "1.5x FEVER!"
                 else -> ""
             }
             activeFloatingScores.add(
@@ -680,7 +712,7 @@ class GameManager(application: Application) : AndroidViewModel(application) {
                     id = nextFloatingId++,
                     x = ev.x,
                     y = ev.y - def.radius * 0.4f,
-                    text = "+${ev.pointsAwarded}",
+                    text = "+$displayPts",
                     subText = sub,
                     color = if (ev.comboCount >= 3 || ev.isSupernova) Color(0xFFFFD54F) else Color.White,
                     life = 1.05f,
@@ -704,12 +736,12 @@ class GameManager(application: Application) : AndroidViewModel(application) {
                 progress = p,
                 resultingStage = ev.resultingStage,
                 comboCount = ev.comboCount,
-                coinsEarned = ev.coinsAwarded,
+                coinsEarned = ev.coinsAwarded + feverExtraCoins,
                 xpEarned = (ev.resultingStage + 1) * 4 + if (ev.comboCount >= 2) ev.comboCount * 3 else 0
             )
         }
 
-        commitProgress(p)
+        commitProgressWithQuestCheck(beforeProgress, p)
         return extraSeconds
     }
 
@@ -841,27 +873,72 @@ class GameManager(application: Application) : AndroidViewModel(application) {
     // ---- Progression, Economy & Settings Actions ----
 
     fun claimDailyReward() {
-        val updated = ProgressionManager.claimDailyReward(_progress.value)
-        if (updated != _progress.value) {
-            audioManager.playNewEvolution()
-            commitProgress(updated)
-            showTransientMessage("Daily reward claimed!")
-        }
+        val outcome = ProgressionManager.claimDailyRewardWithSummary(_progress.value)
+        val summary = outcome.summary ?: return
+        audioManager.playNewEvolution()
+        commitProgress(outcome.progress)
+        uiManager.closeDailyRewards()
+        uiManager.showRewardClaim(summary)
     }
 
     fun claimMission(missionId: String) {
-        val updated = ProgressionManager.claimMission(_progress.value, missionId)
-        if (updated != _progress.value) {
-            audioManager.playPowerUp()
-            commitProgress(updated)
-        }
+        val outcome = ProgressionManager.claimMissionWithSummary(_progress.value, missionId)
+        val summary = outcome.summary ?: return
+        audioManager.playNewEvolution()
+        commitProgress(outcome.progress)
+        uiManager.showRewardClaim(summary)
+    }
+
+    fun claimAllDailyRewards() {
+        val outcome = ProgressionManager.claimAllDailyRewardsWithSummary(_progress.value)
+        val summary = outcome.summary ?: return
+        audioManager.playNewEvolution()
+        commitProgress(outcome.progress)
+        uiManager.showRewardClaim(summary)
+    }
+
+    fun claimDailyMilestoneChest(tier: Int) {
+        val outcome = ProgressionManager.claimDailyMilestoneChestWithSummary(_progress.value, tier)
+        val summary = outcome.summary ?: return
+        audioManager.playNewEvolution()
+        commitProgress(outcome.progress)
+        uiManager.showRewardClaim(summary)
     }
 
     fun claimAchievement(achievementId: String) {
-        val updated = ProgressionManager.claimAchievement(_progress.value, achievementId)
-        if (updated != _progress.value) {
-            audioManager.playNewEvolution()
-            commitProgress(updated)
+        val outcome = ProgressionManager.claimAchievementWithSummary(_progress.value, achievementId)
+        val summary = outcome.summary ?: return
+        audioManager.playNewEvolution()
+        commitProgress(outcome.progress)
+        uiManager.showRewardClaim(summary)
+    }
+
+    fun claimAllAchievements() {
+        val outcome = ProgressionManager.claimAllAchievementsWithSummary(_progress.value)
+        val summary = outcome.summary ?: return
+        audioManager.playNewEvolution()
+        commitProgress(outcome.progress)
+        uiManager.showRewardClaim(summary)
+    }
+
+    fun dismissRewardPopup() {
+        audioManager.playButtonClick()
+        uiManager.dismissRewardClaim()
+    }
+
+    private fun recordPowerUpQuestProgress() {
+        val before = _progress.value
+        val after = ProgressionManager.recordPowerUpUsed(before)
+        commitProgressWithQuestCheck(before, after)
+    }
+
+    private fun commitProgressWithQuestCheck(before: PlayerProgress, after: PlayerProgress) {
+        commitProgress(after)
+        val newlyDone = ProgressionManager.newlyCompletedMissions(before, after)
+        if (newlyDone.isNotEmpty() && uiState.value.currentScreen == AppScreen.GAMEPLAY) {
+            questBannerClearTimer = 2.8f
+            _snapshot.update { it.copy(completedQuestBanner = newlyDone.first().title) }
+            audioManager.playPowerUp()
         }
     }
 
@@ -904,6 +981,78 @@ class GameManager(application: Application) : AndroidViewModel(application) {
     fun toggleQuickMusic() {
         updateSettings { it.copy(musicEnabled = !it.musicEnabled) }
         audioManager.playButtonClick()
+    }
+
+    fun grantAdRewardCoins(amount: Int = AdManager.AD_REWARD_COINS, title: String = "Ad Bonus Reward") {
+        val before = _progress.value
+        val safeAmount = amount.coerceAtLeast(1)
+        val after = ProgressionManager.addXpAndCoins(before, xpGain = 20, coinGain = safeAmount)
+        audioManager.playNewEvolution()
+        commitProgress(after)
+        uiManager.showRewardClaim(
+            RewardClaimSummary(
+                title = title,
+                coins = safeAmount,
+                xp = 20,
+                newLevel = if (after.level > before.level) after.level else null
+            )
+        )
+    }
+
+    fun showAdUnavailableMessage() {
+        showTransientMessage("Ad is loading — please try again in a moment!")
+    }
+
+    fun isPurchaseTokenProcessed(token: String): Boolean =
+        _progress.value.processedPurchaseTokens.contains(token)
+
+    fun grantInAppPurchase(
+        product: InAppProduct,
+        quantity: Int,
+        purchaseToken: String
+    ) {
+        viewModelScope.launch {
+            val before = _progress.value
+            if (before.processedPurchaseTokens.contains(purchaseToken)) {
+                if (product.removesAds && !before.adsRemoved) {
+                    commitProgress(before.copy(adsRemoved = true))
+                }
+                return@launch
+            }
+
+            val totalCoins = product.coinAmount * quantity.coerceAtLeast(1)
+            val xpGain = 50 * quantity.coerceAtLeast(1)
+            val withCoins = ProgressionManager.addXpAndCoins(before, xpGain = xpGain, coinGain = totalCoins)
+            val updatedTokens = (withCoins.processedPurchaseTokens.toList().takeLast(39) + purchaseToken).toSet()
+            val updated = withCoins.copy(
+                adsRemoved = withCoins.adsRemoved || product.removesAds,
+                processedPurchaseTokens = updatedTokens
+            )
+
+            audioManager.playNewEvolution()
+            commitProgress(updated)
+            uiManager.showRewardClaim(
+                RewardClaimSummary(
+                    title = product.title,
+                    coins = totalCoins,
+                    xp = xpGain,
+                    newLevel = if (updated.level > before.level) updated.level else null
+                )
+            )
+        }
+    }
+
+    fun restoreRemoveAdsEntitlement() {
+        viewModelScope.launch {
+            val before = _progress.value
+            if (!before.adsRemoved) {
+                commitProgress(before.copy(adsRemoved = true))
+            }
+        }
+    }
+
+    fun showBillingMessage(msg: String) {
+        showTransientMessage(msg)
     }
 
     private fun commitProgress(updated: PlayerProgress) {

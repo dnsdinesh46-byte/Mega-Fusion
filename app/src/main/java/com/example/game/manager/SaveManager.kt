@@ -51,6 +51,8 @@ class SaveManager(context: Context) {
         root.put("coins", p.coins)
         root.put("bestScoreClassic", p.bestScoreClassic)
         root.put("bestScoreTime", p.bestScoreTime)
+        root.put("bestScoreZeroG", p.bestScoreZeroG)
+        root.put("bestScoreFever", p.bestScoreFever)
         root.put("bestScoreZen", p.bestScoreZen)
         root.put("bestScoreChallenge", p.bestScoreChallenge)
         root.put("totalMerges", p.totalMerges)
@@ -60,13 +62,17 @@ class SaveManager(context: Context) {
         root.put("bestComboEver", p.bestComboEver)
         root.put("selectedThemeId", p.selectedThemeId)
         root.put("selectedSkinId", p.selectedSkinId)
+        root.put("adsRemoved", p.adsRemoved)
         root.put("dailyLoginStreak", p.dailyLoginStreak)
         root.put("lastDailyClaimDayKey", p.lastDailyClaimDayKey)
         root.put("missionDayKey", p.missionDayKey)
+        root.put("dailyChest3Claimed", p.dailyChest3Claimed)
+        root.put("dailyChest5Claimed", p.dailyChest5Claimed)
 
         root.put("discoveredStages", JSONArray(p.discoveredStages.toList()))
         root.put("unlockedThemes", JSONArray(p.unlockedThemes.toList()))
         root.put("unlockedSkins", JSONArray(p.unlockedSkins.toList()))
+        root.put("processedPurchaseTokens", JSONArray(p.processedPurchaseTokens.toList()))
         root.put("completedChallenges", JSONArray(p.completedChallenges.toList()))
 
         val missionsArr = JSONArray()
@@ -218,6 +224,8 @@ class SaveManager(context: Context) {
             coins = root.optInt("coins", 150),
             bestScoreClassic = root.optInt("bestScoreClassic", 0),
             bestScoreTime = root.optInt("bestScoreTime", 0),
+            bestScoreZeroG = root.optInt("bestScoreZeroG", 0),
+            bestScoreFever = root.optInt("bestScoreFever", 0),
             bestScoreZen = root.optInt("bestScoreZen", 0),
             bestScoreChallenge = root.optInt("bestScoreChallenge", 0),
             totalMerges = root.optInt("totalMerges", 0),
@@ -226,14 +234,18 @@ class SaveManager(context: Context) {
             highestStageEver = root.optInt("highestStageEver", 0),
             bestComboEver = root.optInt("bestComboEver", 1).coerceAtLeast(1),
             discoveredStages = intSet("discoveredStages", setOf(0, 1, 2)),
-            unlockedThemes = stringSet("unlockedThemes", setOf("candy_sky")),
+            unlockedThemes = stringSet("unlockedThemes", setOf("candy_sky", "sunset_galaxy")) + "sunset_galaxy",
             selectedThemeId = root.optString("selectedThemeId", "candy_sky"),
             unlockedSkins = stringSet("unlockedSkins", setOf("classic_gloss")),
             selectedSkinId = root.optString("selectedSkinId", "classic_gloss"),
+            adsRemoved = root.optBoolean("adsRemoved", false),
+            processedPurchaseTokens = stringSet("processedPurchaseTokens", emptySet()),
             completedChallenges = intSet("completedChallenges", emptySet()),
             dailyLoginStreak = root.optInt("dailyLoginStreak", 0),
             lastDailyClaimDayKey = root.optString("lastDailyClaimDayKey", ""),
             missionDayKey = root.optString("missionDayKey", ""),
+            dailyChest3Claimed = root.optBoolean("dailyChest3Claimed", false),
+            dailyChest5Claimed = root.optBoolean("dailyChest5Claimed", false),
             missions = missions,
             achievements = achievements,
             leaderboard = leaderboard,

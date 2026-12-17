@@ -14,15 +14,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.game.manager.AdManager
+import com.example.game.manager.BillingManager
 import com.example.game.manager.GameManager
 import com.example.game.model.AppScreen
 import com.example.ui.components.DailyRewardsDialog
+import com.example.ui.components.LocalAdManager
+import com.example.ui.components.LocalBillingManager
 import com.example.ui.components.ModeSelectDialog
+import com.example.ui.components.RewardClaimDialog
 import com.example.ui.components.SettingsDialog
 import com.example.ui.components.ToastBanner
 import com.example.ui.screens.CollectionScreen
@@ -36,13 +43,42 @@ import com.example.ui.theme.MegaFusionTheme
 class MainActivity : ComponentActivity() {
 
     private val gameManager: GameManager by viewModels()
+    private lateinit var adManager: AdManager
+    private lateinit var billingManager: BillingManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        adManager = AdManager(applicationContext).apply {
+            setAdsDisabled(gameManager.progress.value.adsRemoved)
+            initialize(
+                onPauseAudio = { gameManager.audioManager.onPause() },
+                onResumeAudio = { gameManager.audioManager.onResume() }
+            )
+        }
+        billingManager = BillingManager(
+            appContext = applicationContext,
+            isPurchaseProcessed = { token -> gameManager.isPurchaseTokenProcessed(token) },
+            onGrantPurchase = { product, qty, token ->
+                gameManager.grantInAppPurchase(product, qty, token)
+            },
+            onRestoreRemoveAds = { gameManager.restoreRemoveAdsEntitlement() },
+            onStatusMessage = { msg -> gameManager.showBillingMessage(msg) }
+        ).apply {
+            startConnection()
+        }
         setContent {
+            val progress by gameManager.progress.collectAsStateWithLifecycle()
+            LaunchedEffect(progress.adsRemoved) {
+                adManager.setAdsDisabled(progress.adsRemoved)
+            }
             MegaFusionTheme {
-                MegaFusionAppRoot(gameManager = gameManager)
+                CompositionLocalProvider(
+                    LocalAdManager provides adManager,
+                    LocalBillingManager provides billingManager
+                ) {
+                    MegaFusionAppRoot(gameManager = gameManager)
+                }
             }
         }
     }
@@ -50,11 +86,17 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         gameManager.onAppResumed()
+        billingManager.onResume()
     }
 
     override fun onPause() {
         super.onPause()
         gameManager.onAppPaused()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        billingManager.release()
     }
 }
 
@@ -86,6 +128,12 @@ fun MegaFusionAppRoot(gameManager: GameManager) {
         }
         if (uiState.showSettingsDialog) {
             SettingsDialog(gameManager)
+        }
+        uiState.lastRewardClaim?.let { summary ->
+            RewardClaimDialog(
+                summary = summary,
+                onDismiss = { gameManager.dismissRewardPopup() }
+            )
         }
 
         // Transient notification pill
