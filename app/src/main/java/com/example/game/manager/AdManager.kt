@@ -85,6 +85,9 @@ class AdManager(private val appContext: Context) {
     private val _adsDisabled = MutableStateFlow(false)
     val adsDisabled: StateFlow<Boolean> = _adsDisabled.asStateFlow()
 
+    private val _isSdkReady = MutableStateFlow(false)
+    val isSdkReady: StateFlow<Boolean> = _isSdkReady.asStateFlow()
+
     fun setAdsDisabled(disabled: Boolean) {
         _adsDisabled.value = disabled
         if (disabled) {
@@ -103,6 +106,7 @@ class AdManager(private val appContext: Context) {
         isInitialized = true
         try {
             MobileAds.initialize(appContext) {
+                _isSdkReady.value = true
                 preloadInterstitial()
                 preloadRewarded()
                 preloadRewardedInterstitial()

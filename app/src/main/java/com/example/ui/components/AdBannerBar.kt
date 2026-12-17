@@ -16,10 +16,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.game.manager.AdManager
 import com.example.game.manager.BillingManager
 import com.google.android.gms.ads.AdListener
@@ -37,7 +39,7 @@ tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 /**
- * Adaptive anchored AdMob banner composable with automatic lifecycle cleanup.
+ * Adaptive anchored AdMob banner composable with SDK readiness gating and full lifecycle cleanup.
  * Hidden automatically when the user owns the Remove Ads non-consumable purchase.
  */
 @Composable
@@ -46,9 +48,29 @@ fun AdBannerBar(
 ) {
     val adManager = LocalAdManager.current ?: return
     val adsDisabled by adManager.adsDisabled.collectAsState()
-    if (adsDisabled) return
-    val context = LocalContext.current
+    val isSdkReady by adManager.isSdkReady.collectAsState()
+    if (adsDisabled || !isSdkReady) return
+
+    val lifecycleOwner = LocalLifecycleOwner.current
     var adViewRef by remember { mutableStateOf<AdView?>(null) }
+
+    DisposableEffect(lifecycleOwner, adViewRef) {
+        val view = adViewRef
+        val observer = LifecycleEventObserver { _, event ->
+            try {
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> view?.resume()
+                    Lifecycle.Event.ON_PAUSE -> view?.pause()
+                    else -> Unit
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
