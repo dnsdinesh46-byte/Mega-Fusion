@@ -14,9 +14,14 @@ import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAd
 import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAdLoadCallback
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * AdManager: Manages Google Mobile Ads (AdMob) Banner, Interstitial, Rewarded Interstitial,
@@ -62,6 +67,9 @@ class AdManager(private val appContext: Context) {
     private var rewardedAd: RewardedAd? = null
     private var rewardedInterstitialAd: RewardedInterstitialAd? = null
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private var isLoadingInterstitial = false
     private var isLoadingRewarded = false
     private var isLoadingRewardedInterstitial = false
@@ -104,15 +112,27 @@ class AdManager(private val appContext: Context) {
         this.onResumeAudio = onResumeAudio
         if (isInitialized) return
         isInitialized = true
-        try {
-            MobileAds.initialize(appContext) {
-                _isSdkReady.value = true
-                preloadInterstitial()
-                preloadRewarded()
-                preloadRewardedInterstitial()
+        ioScope.launch {
+            try {
+                MobileAds.initialize(appContext) {
+                    mainScope.launch {
+                        _isSdkReady.value = true
+                        preloadInterstitial()
+                        preloadRewarded()
+                        preloadRewardedInterstitial()
+                    }
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
+    }
+
+    fun release() {
+        ioScope.cancel()
+        mainScope.cancel()
+        interstitialAd = null
+        rewardedAd = null
+        rewardedInterstitialAd = null
     }
 
     fun recordMatchCompleted() {

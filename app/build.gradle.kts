@@ -16,8 +16,8 @@ android {
     applicationId = "com.my.BrainrotBash"
     minSdk = 24
     targetSdk = 36
-    versionCode = 63
-    versionName = "1.63"
+    versionCode = 64
+    versionName = "1.64"
 
     manifestPlaceholders["ADMOB_APP_ID"] =
         System.getenv("ADMOB_APP_ID")?.takeIf { it.isNotBlank() }

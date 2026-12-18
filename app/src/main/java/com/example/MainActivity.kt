@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,7 @@ import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.MissionsScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.theme.MegaFusionTheme
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -51,10 +53,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         adManager = AdManager(applicationContext).apply {
             setAdsDisabled(gameManager.progress.value.adsRemoved)
-            initialize(
-                onPauseAudio = { gameManager.audioManager.onPause() },
-                onResumeAudio = { gameManager.audioManager.onResume() }
-            )
         }
         billingManager = BillingManager(
             appContext = applicationContext,
@@ -64,13 +62,21 @@ class MainActivity : ComponentActivity() {
             },
             onRestoreRemoveAds = { gameManager.restoreRemoveAdsEntitlement() },
             onStatusMessage = { msg -> gameManager.showBillingMessage(msg) }
-        ).apply {
-            startConnection()
-        }
+        )
         setContent {
             val progress by gameManager.progress.collectAsStateWithLifecycle()
             LaunchedEffect(progress.adsRemoved) {
                 adManager.setAdsDisabled(progress.adsRemoved)
+            }
+            LaunchedEffect(Unit) {
+                // Allow first Compose frame and Window SurfaceSyncGroup transaction to complete first
+                withFrameNanos { }
+                delay(200L)
+                adManager.initialize(
+                    onPauseAudio = { gameManager.audioManager.onPause() },
+                    onResumeAudio = { gameManager.audioManager.onResume() }
+                )
+                billingManager.startConnection()
             }
             MegaFusionTheme {
                 CompositionLocalProvider(
@@ -96,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        adManager.release()
         billingManager.release()
     }
 }

@@ -21,6 +21,7 @@ import com.example.game.model.PlayerProgress
 import com.example.game.model.PowerUpType
 import com.example.game.model.RewardClaimSummary
 import com.example.game.model.ShockwaveRing
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,8 +96,10 @@ class GameManager(application: Application) : AndroidViewModel(application) {
 
     init {
         val loaded = _progress.value
-        saveManager.saveProgress(loaded)
         audioManager.applySettings(loaded.settings)
+        viewModelScope.launch(Dispatchers.IO) {
+            saveManager.saveProgress(loaded)
+        }
         if (ProgressionManager.canClaimDailyReward(loaded)) {
             uiManager.openDailyRewards()
         }
